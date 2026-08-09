@@ -1,0 +1,26 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "imageName": "/FormXob.a9626e55b74eca030d688c85a8c5429a",
+        "rect": [
+          0.227273,
+          0.178571,
+          0.636364,
+          0.392857
+        ],
+        "type": "image"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      220.0,
+      280.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

@@ -1,0 +1,28 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "editableShape": true,
+        "rect": [
+          0.2,
+          0.3,
+          0.55,
+          0.48
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

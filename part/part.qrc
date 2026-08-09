@@ -1,0 +1,13 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/kxmlgui5/okular">
+        <file>part.rc</file>
+        <file>part-viewermode.rc</file>
+    </qresource>
+    <qresource prefix="/okular-ai-translation">
+        <file>icons/chatgpt.svg</file>
+        <file>icons/claude.svg</file>
+        <file>icons/gemini.svg</file>
+        <file>icons/native-bookmark.svg</file>
+    </qresource>
+</RCC>

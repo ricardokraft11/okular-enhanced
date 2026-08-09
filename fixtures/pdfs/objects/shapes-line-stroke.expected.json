@@ -1,0 +1,29 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "editWarning": "line shape editing is not supported yet",
+        "editableShape": false,
+        "rect": [
+          0.0925,
+          0.195,
+          0.8075,
+          0.871667
+        ],
+        "shape": "line",
+        "shapeEditKind": "line",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

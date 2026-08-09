@@ -1,0 +1,6 @@
+command,pdf,page,iteration,ms,ok,operations,bytes_added,error
+inspect,fixtures/pdfs/objects/text-base14-tj.pdf,1,1,844.659,true,0,0,
+inspect,fixtures/pdfs/objects/text-base14-tj.pdf,1,2,44.008,true,0,0,
+inspect,fixtures/pdfs/objects/text-base14-tj.pdf,1,3,47.026,true,0,0,
+inspect,fixtures/pdfs/objects/text-base14-tj.pdf,1,4,48.166,true,0,0,
+inspect,fixtures/pdfs/objects/text-base14-tj.pdf,1,5,47.724,true,0,0,

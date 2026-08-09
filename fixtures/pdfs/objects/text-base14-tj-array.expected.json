@@ -1,0 +1,42 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 2,
+    "objects": [
+      {
+        "editableText": true,
+        "font": "Helvetica",
+        "fontBaseName": "Helvetica",
+        "fontResource": "/F1",
+        "rect": [
+          0.1,
+          0.228667,
+          0.2344,
+          0.276667
+        ],
+        "text": "Hello",
+        "type": "text"
+      },
+      {
+        "editableShape": true,
+        "rect": [
+          0.1,
+          0.733333,
+          0.35,
+          0.8
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

@@ -1,0 +1,15 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 0,
+    "objects": [],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

@@ -1,0 +1,32 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "editWarning": "text font is not a simple Base14 Type1 font",
+        "editableText": false,
+        "font": "CharterBT-Bold",
+        "fontBaseName": "CharterBT-Bold",
+        "fontResource": "/F1",
+        "rect": [
+          0.1,
+          0.228667,
+          0.2344,
+          0.276667
+        ],
+        "text": "Hello",
+        "textRebakeAvailable": false,
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

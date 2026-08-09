@@ -1,0 +1,44 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 2,
+    "objects": [
+      {
+        "editWarning": "text font is not a simple Base14 Type1 font",
+        "editableText": false,
+        "font": "STSong-Light",
+        "fontBaseName": "STSong-Light",
+        "fontResource": "/F2",
+        "rect": [
+          0.133333,
+          0.208437,
+          0.950583,
+          0.260938
+        ],
+        "text": "\u0000O\u0000k\u0000u\u0000l\u0000a\u0000r\u0000 \u0000C\u0000J\u0000K\u0000 o\"[W",
+        "textRebakeAvailable": false,
+        "type": "text"
+      },
+      {
+        "editableShape": true,
+        "rect": [
+          0.125,
+          0.2375,
+          0.708333,
+          0.34375
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      240.0,
+      320.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

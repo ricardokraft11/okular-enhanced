@@ -1,0 +1,45 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 2,
+    "objects": [
+      {
+        "editWarning": "text font is not a simple Base14 Type1 font",
+        "editableText": false,
+        "font": "AAAAAA+NotoSansArabic-Regular",
+        "fontBaseName": "AAAAAA+NotoSansArabic-Regular",
+        "fontIsCidfont": false,
+        "fontResource": "/F2+0",
+        "rect": [
+          0.133333,
+          0.208437,
+          0.754,
+          0.260938
+        ],
+        "text": "\u0000\u0000\u0000\u0000\u0000\u0000 \u0000\u0000\u0000\u0000\u0000\u0000\u0000 \u0001\u0002\u0003\u0004\u0005",
+        "textRebakeAvailable": false,
+        "type": "text"
+      },
+      {
+        "editableShape": true,
+        "rect": [
+          0.125,
+          0.2375,
+          0.708333,
+          0.34375
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      240.0,
+      320.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

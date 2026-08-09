@@ -1,0 +1,70 @@
+name: Fork CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helpers-and-plugin:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Install build and test dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git cmake ninja extra-cmake-modules \
+            qt6-base qt6-declarative qt6-svg qt6-tools qt6-5compat qt6-speech \
+            karchive kbookmarks kcolorscheme kcompletion kconfig kconfigwidgets \
+            kcoreaddons kcrash kdbusaddons kdoctools kguiaddons ki18n kiconthemes \
+            kio kirigami kparts kpty ktextwidgets kwallet kwindowsystem kxmlgui \
+            purpose threadweaver phonon-qt6 \
+            cups freetype2 fontconfig libtiff libspectre libkexiv2 djvulibre \
+            ebook-tools kdegraphics-mobipocket poppler poppler-qt6 qca-qt6 \
+            discount libzip qpdf zlib tesseract tesseract-data-eng \
+            python python-pytest python-pillow python-pikepdf python-fonttools
+
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Python syntax
+        run: |
+          /usr/bin/python -m compileall -q \
+            tools/okular-native-bookmark \
+            tools/okular-pdf-edit \
+            tools/okular_pdf_edit_pkg \
+            tools/test_okular_native_bookmark_cross_device.py \
+            tools/test_okular_pdf_edit.py \
+            tools/test_font_subset_embedding.py \
+            tools/test_okular_pdf_edit_ocr.py
+
+      - name: Helper tests
+        run: |
+          /usr/bin/python tools/test_okular_native_bookmark_cross_device.py
+          /usr/bin/python tools/test_okular_pdf_edit.py
+          /usr/bin/python tools/test_font_subset_embedding.py
+          /usr/bin/python tools/test_okular_pdf_edit_ocr.py
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build-ci -G Ninja \
+            -DBUILD_TESTING=ON \
+            -DFORCE_NOT_REQUIRED_DEPENDENCIES=KF6DocTools
+
+      - name: Build plugin and fork tests
+        run: cmake --build build-ci --target okularpart pdfeditmodeltest aicontexttest -j 2
+
+      - name: Run C++ fork tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-ci -R '^(pdfeditmodeltest|aicontexttest)$' --output-on-failure

@@ -1,0 +1,29 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "editWarning": "Bezier path does not match the helper ellipse pattern",
+        "editableShape": false,
+        "rect": [
+          0.1,
+          0.533333,
+          0.5,
+          0.833333
+        ],
+        "shape": "path",
+        "shapeEditKind": "unsupportedPath",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      200.0,
+      300.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

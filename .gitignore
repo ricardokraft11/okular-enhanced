@@ -1,0 +1,22 @@
+CMakeLists.txt.user*
+*.kdev4
+*.swp
+/build*/
+.cmake/
+
+# LSP & IDE
+/.clang-format
+/compile_commands.json
+.clangd
+.cache
+.idea
+.qtcreator
+/cmake-build*
+
+# Flatpak
+.flatpak-builder
+build-dir
+.DS_Store
+
+# Python bytecode for the okular-pdf-edit package
+tools/okular_pdf_edit_pkg/**/__pycache__/

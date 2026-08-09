@@ -1,0 +1,39 @@
+name: Relato de bug
+
+description: Informe um defeito reproduzível nas extensões deste fork.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não anexe PDFs confidenciais. Prefira uma fixture sintética mínima.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Resumo
+      description: O que aconteceu e qual era o comportamento esperado?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abra...
+        2. Clique...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Ambiente
+      description: Distribuição, Qt, KDE Frameworks, Poppler e commit do fork.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs ou fixture pública
+      description: Remova credenciais, caminhos pessoais e conteúdo confidencial.

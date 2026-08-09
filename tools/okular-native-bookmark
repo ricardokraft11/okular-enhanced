@@ -1,0 +1,1051 @@
+#!/usr/bin/python3.14
+# SPDX-FileCopyrightText: 2026 Ricardo CSC
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pikepdf
+
+
+def outline_item_to_dict(pdf, item):
+    page = page_number_for_item(pdf, item)
+    return {
+        "title": item.title,
+        "page": page,
+        "children": [outline_item_to_dict(pdf, child) for child in item.children],
+    }
+
+
+def page_number_for_item(pdf, item):
+    destination = item.destination
+    if destination is None or len(destination) < 1:
+        return None
+
+    target = destination[0]
+    try:
+        target_objgen = target.objgen
+    except AttributeError:
+        return None
+
+    for index, page in enumerate(pdf.pages):
+        if page.objgen == target_objgen:
+            return index + 1
+    return None
+
+
+def outline_item_from_dict(node):
+    title = str(node.get("title", "")).strip()
+    page = int(node.get("page", 1))
+    if page < 1:
+        raise ValueError(f"invalid page for outline item {title!r}: {page}")
+
+    item = pikepdf.OutlineItem(title, page - 1, page_location=pikepdf.PageLocation.Fit)
+    for child in node.get("children", []):
+        item.children.append(outline_item_from_dict(child))
+    return item
+
+
+def read_outline(pdf_path):
+    with pikepdf.open(pdf_path) as pdf:
+        outline = pdf.open_outline()
+        return {
+            "page_count": len(pdf.pages),
+            "outline": [outline_item_to_dict(pdf, item) for item in outline.root],
+        }
+
+
+def parse_path(path_text):
+    if isinstance(path_text, (list, tuple)):
+        return [int(part) for part in path_text]
+    text = str(path_text).strip()
+    if not text:
+        raise ValueError("bookmark path cannot be empty")
+    return [int(part) for part in text.replace(".", "/").split("/") if part != ""]
+
+
+def outline_siblings_at(outline_nodes, path):
+    siblings = outline_nodes
+    for depth, index in enumerate(path[:-1]):
+        if index < 0 or index >= len(siblings):
+            raise IndexError(f"bookmark path component {index} is outside the outline at depth {depth}")
+        siblings = siblings[index].setdefault("children", [])
+    return siblings
+
+
+def outline_node_at(outline_nodes, path):
+    path = parse_path(path)
+    siblings = outline_siblings_at(outline_nodes, path)
+    index = path[-1]
+    if index < 0 or index >= len(siblings):
+        raise IndexError(f"bookmark path component {index} is outside the outline")
+    return siblings[index]
+
+
+def adjusted_path_after_removal(path, removed_path):
+    path = list(path)
+    removed_path = list(removed_path)
+    if len(path) >= len(removed_path) and path[:len(removed_path)] == removed_path:
+        raise ValueError("cannot adjust a path inside the removed bookmark")
+    if len(path) >= len(removed_path) and path[:len(removed_path) - 1] == removed_path[:-1] and path[len(removed_path) - 1] > removed_path[-1]:
+        path[len(removed_path) - 1] -= 1
+    return path
+
+
+def remove_outline_node(outline_nodes, path):
+    path = parse_path(path)
+    siblings = outline_siblings_at(outline_nodes, path)
+    index = path[-1]
+    if index < 0 or index >= len(siblings):
+        raise IndexError(f"bookmark path component {index} is outside the outline")
+    return siblings.pop(index)
+
+
+def validate_move_paths(source_path, target_path):
+    source_path = parse_path(source_path)
+    target_path = parse_path(target_path)
+    if source_path == target_path or target_path[:len(source_path)] == source_path:
+        raise ValueError("cannot move a bookmark into, before, after, itself or one of its descendants")
+    return source_path, target_path
+
+
+def move_outline_node_into(outline_nodes, source_path, target_path):
+    source_path, target_path = validate_move_paths(source_path, target_path)
+
+    moved_node = remove_outline_node(outline_nodes, source_path)
+    target_path = adjusted_path_after_removal(target_path, source_path)
+    target_node = outline_node_at(outline_nodes, target_path)
+    target_node.setdefault("children", []).append(moved_node)
+
+
+def insert_outline_node_around(outline_nodes, source_path, target_path, after=False):
+    source_path, target_path = validate_move_paths(source_path, target_path)
+
+    moved_node = remove_outline_node(outline_nodes, source_path)
+    target_path = adjusted_path_after_removal(target_path, source_path)
+    target_siblings = outline_siblings_at(outline_nodes, target_path)
+    target_index = target_path[-1]
+    if target_index < 0 or target_index >= len(target_siblings):
+        raise IndexError(f"bookmark path component {target_index} is outside the outline")
+    insert_index = target_index + (1 if after else 0)
+    target_siblings.insert(insert_index, moved_node)
+
+
+def move_outline_node_before(outline_nodes, source_path, target_path):
+    insert_outline_node_around(outline_nodes, source_path, target_path, after=False)
+
+
+def move_outline_node_after(outline_nodes, source_path, target_path):
+    insert_outline_node_around(outline_nodes, source_path, target_path, after=True)
+
+
+def update_outline(pdf_path, updater):
+    data = read_outline(pdf_path)
+    outline_nodes = data.get("outline", [])
+    updater(outline_nodes)
+    write_outline(pdf_path, outline_nodes)
+
+
+def outline_item_siblings_at(root_items, path):
+    siblings = root_items
+    for depth, index in enumerate(path[:-1]):
+        if index < 0 or index >= len(siblings):
+            raise IndexError(f"bookmark path component {index} is outside the outline at depth {depth}")
+        siblings = siblings[index].children
+    return siblings
+
+
+def outline_item_at(root_items, path):
+    path = parse_path(path)
+    siblings = outline_item_siblings_at(root_items, path)
+    index = path[-1]
+    if index < 0 or index >= len(siblings):
+        raise IndexError(f"bookmark path component {index} is outside the outline")
+    return siblings[index]
+
+
+def remove_outline_item(root_items, path):
+    path = parse_path(path)
+    siblings = outline_item_siblings_at(root_items, path)
+    index = path[-1]
+    if index < 0 or index >= len(siblings):
+        raise IndexError(f"bookmark path component {index} is outside the outline")
+    return siblings.pop(index)
+
+
+def move_outline_item_into(root_items, source_path, target_path):
+    source_path, target_path = validate_move_paths(source_path, target_path)
+
+    moved_item = remove_outline_item(root_items, source_path)
+    target_path = adjusted_path_after_removal(target_path, source_path)
+    outline_item_at(root_items, target_path).children.append(moved_item)
+
+
+def insert_outline_item_around(root_items, source_path, target_path, after=False):
+    source_path, target_path = validate_move_paths(source_path, target_path)
+
+    moved_item = remove_outline_item(root_items, source_path)
+    target_path = adjusted_path_after_removal(target_path, source_path)
+    target_siblings = outline_item_siblings_at(root_items, target_path)
+    target_index = target_path[-1]
+    if target_index < 0 or target_index >= len(target_siblings):
+        raise IndexError(f"bookmark path component {target_index} is outside the outline")
+    insert_index = target_index + (1 if after else 0)
+    target_siblings.insert(insert_index, moved_item)
+
+
+def move_outline_item_before(root_items, source_path, target_path):
+    insert_outline_item_around(root_items, source_path, target_path, after=False)
+
+
+def move_outline_item_after(root_items, source_path, target_path):
+    insert_outline_item_around(root_items, source_path, target_path, after=True)
+
+
+def _dedupe_paths(paths):
+    parsed = [parse_path(p) for p in paths]
+    if not parsed:
+        raise ValueError("at least one bookmark path is required")
+    unique = []
+    seen = set()
+    for p in parsed:
+        key = tuple(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(p)
+    return unique
+
+
+def remove_outline_nodes_many(outline_nodes, paths):
+    unique = _dedupe_paths(paths)
+    for path in sorted(unique, key=lambda p: (p, len(p)), reverse=True):
+        try:
+            outline_node_at(outline_nodes, path)
+        except (IndexError, KeyError):
+            continue
+        remove_outline_node(outline_nodes, path)
+
+
+def _validate_move_many_paths(source_paths, target_path):
+    target_path = parse_path(target_path)
+    sources = _dedupe_paths(source_paths)
+    sources_asc = sorted(sources)
+    for i, p in enumerate(sources_asc):
+        for q in sources_asc[i + 1:]:
+            if q[:len(p)] == p:
+                raise ValueError(
+                    "cannot move a bookmark and one of its descendants together; "
+                    "deselect the descendants and move only the parent"
+                )
+    for p in sources:
+        if target_path == p or target_path[:len(p)] == p:
+            raise ValueError(
+                "cannot move a bookmark into, before, after, itself or one of its descendants"
+            )
+    return sources_asc, target_path
+
+
+def _extract_outline_nodes_many(outline_nodes, sources_asc, target_path):
+    moved = {}
+    adjusted_target = list(target_path)
+    for path in sorted(sources_asc, reverse=True):
+        moved[tuple(path)] = remove_outline_node(outline_nodes, path)
+        adjusted_target = adjusted_path_after_removal(adjusted_target, path)
+    return [moved[tuple(p)] for p in sources_asc], adjusted_target
+
+
+def move_outline_nodes_into_many(outline_nodes, source_paths, target_path):
+    sources_asc, target_path = _validate_move_many_paths(source_paths, target_path)
+    moved_in_order, adjusted_target = _extract_outline_nodes_many(outline_nodes, sources_asc, target_path)
+    target_node = outline_node_at(outline_nodes, adjusted_target)
+    target_node.setdefault("children", []).extend(moved_in_order)
+
+
+def _insert_outline_nodes_around_many(outline_nodes, source_paths, target_path, after=False):
+    sources_asc, target_path = _validate_move_many_paths(source_paths, target_path)
+    moved_in_order, adjusted_target = _extract_outline_nodes_many(outline_nodes, sources_asc, target_path)
+    target_siblings = outline_siblings_at(outline_nodes, adjusted_target)
+    target_index = adjusted_target[-1]
+    if target_index < 0 or target_index >= len(target_siblings):
+        raise IndexError(f"bookmark path component {target_index} is outside the outline")
+    insert_index = target_index + (1 if after else 0)
+    for offset, node in enumerate(moved_in_order):
+        target_siblings.insert(insert_index + offset, node)
+
+
+def move_outline_nodes_before_many(outline_nodes, source_paths, target_path):
+    _insert_outline_nodes_around_many(outline_nodes, source_paths, target_path, after=False)
+
+
+def move_outline_nodes_after_many(outline_nodes, source_paths, target_path):
+    _insert_outline_nodes_around_many(outline_nodes, source_paths, target_path, after=True)
+
+
+def remove_outline_items_many(root_items, paths):
+    unique = _dedupe_paths(paths)
+    # Deepest-first / largest-index-first so removing a path never invalidates
+    # the indices of paths processed afterwards. Removing an ancestor after its
+    # descendant is also fine: the descendant is gone, the ancestor still exists.
+    for path in sorted(unique, key=lambda p: (p, len(p)), reverse=True):
+        try:
+            outline_item_at(root_items, path)
+        except (IndexError, KeyError):
+            # Already gone because a higher-up ancestor was removed earlier.
+            continue
+        remove_outline_item(root_items, path)
+
+
+def _extract_outline_items_many(root_items, sources_asc, target_path):
+    moved = {}
+    adjusted_target = list(target_path)
+    for path in sorted(sources_asc, reverse=True):
+        moved[tuple(path)] = remove_outline_item(root_items, path)
+        adjusted_target = adjusted_path_after_removal(adjusted_target, path)
+    return [moved[tuple(p)] for p in sources_asc], adjusted_target
+
+
+def move_outline_items_into_many(root_items, source_paths, target_path):
+    sources_asc, target_path = _validate_move_many_paths(source_paths, target_path)
+    moved_in_order, adjusted_target = _extract_outline_items_many(root_items, sources_asc, target_path)
+    target_item = outline_item_at(root_items, adjusted_target)
+    target_item.children.extend(moved_in_order)
+
+
+def _insert_outline_items_around_many(root_items, source_paths, target_path, after=False):
+    sources_asc, target_path = _validate_move_many_paths(source_paths, target_path)
+    moved_in_order, adjusted_target = _extract_outline_items_many(root_items, sources_asc, target_path)
+    target_siblings = outline_item_siblings_at(root_items, adjusted_target)
+    target_index = adjusted_target[-1]
+    if target_index < 0 or target_index >= len(target_siblings):
+        raise IndexError(f"bookmark path component {target_index} is outside the outline")
+    insert_index = target_index + (1 if after else 0)
+    for offset, item in enumerate(moved_in_order):
+        target_siblings.insert(insert_index + offset, item)
+
+
+def move_outline_items_before_many(root_items, source_paths, target_path):
+    _insert_outline_items_around_many(root_items, source_paths, target_path, after=False)
+
+
+def move_outline_items_after_many(root_items, source_paths, target_path):
+    _insert_outline_items_around_many(root_items, source_paths, target_path, after=True)
+
+
+def mutate_existing_outline(pdf_path, mutator):
+    """Mutate pikepdf OutlineItem objects in-place so non-page actions/dests survive."""
+    pdf_path = Path(pdf_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-", dir=pdf_path.parent))
+    temp_pdf = temp_dir / pdf_path.name
+    try:
+        with pikepdf.open(pdf_path, allow_overwriting_input=True) as pdf:
+            with pdf.open_outline() as outline:
+                mutator(outline.root)
+            pdf.save(temp_pdf)
+
+        shutil.copystat(pdf_path, temp_pdf)
+        os.replace(temp_pdf, pdf_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def rename_bookmark(pdf_path, path, title):
+    title = str(title).strip()
+    if not title:
+        raise ValueError("bookmark title cannot be empty")
+
+    def mutator(root_items):
+        outline_item_at(root_items, path).title = title
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def remove_bookmark(pdf_path, path):
+    def mutator(root_items):
+        remove_outline_item(root_items, path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmark_into(pdf_path, source_path, target_path):
+    def mutator(root_items):
+        move_outline_item_into(root_items, source_path, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmark_before(pdf_path, source_path, target_path):
+    def mutator(root_items):
+        move_outline_item_before(root_items, source_path, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmark_after(pdf_path, source_path, target_path):
+    def mutator(root_items):
+        move_outline_item_after(root_items, source_path, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def _split_path_list(text):
+    return [piece for piece in str(text).split(",") if piece.strip()]
+
+
+def remove_bookmarks(pdf_path, paths):
+    def mutator(root_items):
+        remove_outline_items_many(root_items, paths)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmarks_into(pdf_path, source_paths, target_path):
+    def mutator(root_items):
+        move_outline_items_into_many(root_items, source_paths, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmarks_before(pdf_path, source_paths, target_path):
+    def mutator(root_items):
+        move_outline_items_before_many(root_items, source_paths, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def move_bookmarks_after(pdf_path, source_paths, target_path):
+    def mutator(root_items):
+        move_outline_items_after_many(root_items, source_paths, target_path)
+
+    mutate_existing_outline(pdf_path, mutator)
+
+
+def write_outline(pdf_path, outline_nodes):
+    pdf_path = Path(pdf_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-", dir=pdf_path.parent))
+    temp_pdf = temp_dir / pdf_path.name
+    try:
+        with pikepdf.open(pdf_path, allow_overwriting_input=True) as pdf:
+            new_root = [outline_item_from_dict(node) for node in outline_nodes]
+            with pdf.open_outline() as outline:
+                outline.root = new_root
+            pdf.save(temp_pdf)
+
+        shutil.copystat(pdf_path, temp_pdf)
+        os.replace(temp_pdf, pdf_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def add_bookmark(pdf_path, title, page):
+    title = title.strip()
+    if not title:
+        raise ValueError("bookmark title cannot be empty")
+
+    pdf_path = Path(pdf_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-", dir=pdf_path.parent))
+    temp_pdf = temp_dir / pdf_path.name
+    try:
+        with pikepdf.open(pdf_path, allow_overwriting_input=True) as pdf:
+            page_count = len(pdf.pages)
+            if page < 1 or page > page_count:
+                raise ValueError(f"page {page} is outside the PDF page range 1-{page_count}")
+
+            with pdf.open_outline() as outline:
+                outline.root.append(pikepdf.OutlineItem(title, page - 1, page_location=pikepdf.PageLocation.Fit))
+            pdf.save(temp_pdf)
+
+        shutil.copystat(pdf_path, temp_pdf)
+        os.replace(temp_pdf, pdf_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _validate_insert_after_page(page_count, after_page):
+    if page_count < 1:
+        raise ValueError("target PDF has no pages")
+    if after_page < 0 or after_page > page_count:
+        raise ValueError(f"after-page {after_page} is outside the insertion range 0-{page_count}")
+
+
+def parse_page_ranges(page_ranges, page_count):
+    if page_count < 1:
+        raise ValueError("PDF has no pages")
+
+    pages = []
+    seen = set()
+    for part in str(page_ranges).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            start_text, end_text = part.split("-", 1)
+            start_page = int(start_text.strip())
+            end_page = int(end_text.strip())
+            if start_page > end_page:
+                raise ValueError(f"invalid page range {part!r}")
+            candidates = range(start_page, end_page + 1)
+        else:
+            candidates = [int(part)]
+
+        for page in candidates:
+            if page < 1 or page > page_count:
+                raise ValueError(f"page {page} is outside the PDF page range 1-{page_count}")
+            if page not in seen:
+                pages.append(page)
+                seen.add(page)
+
+    if not pages:
+        raise ValueError("page range cannot be empty")
+    return pages
+
+
+def mutate_pages(pdf_path, mutator):
+    pdf_path = Path(pdf_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-", dir=pdf_path.parent))
+    temp_pdf = temp_dir / pdf_path.name
+    try:
+        with pikepdf.open(pdf_path, allow_overwriting_input=True) as pdf:
+            mutator(pdf)
+            pdf.save(temp_pdf)
+
+        shutil.copystat(pdf_path, temp_pdf)
+        os.replace(temp_pdf, pdf_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def insert_pages_from_pdf(pdf_path, source_pdf_path, after_page, source_page_ranges=None):
+    source_pdf_path = Path(source_pdf_path)
+    if not source_pdf_path.is_file():
+        raise FileNotFoundError(str(source_pdf_path))
+
+    def mutator(pdf):
+        page_count = len(pdf.pages)
+        _validate_insert_after_page(page_count, after_page)
+        with pikepdf.open(source_pdf_path) as source_pdf:
+            if len(source_pdf.pages) < 1:
+                raise ValueError("source PDF has no pages")
+            source_pages = parse_page_ranges(source_page_ranges, len(source_pdf.pages)) if source_page_ranges else range(1, len(source_pdf.pages) + 1)
+            insert_index = after_page
+            for source_page_number in source_pages:
+                pdf.pages.insert(insert_index, source_pdf.pages[source_page_number - 1])
+                insert_index += 1
+
+    mutate_pages(pdf_path, mutator)
+
+
+def insert_blank_page(pdf_path, after_page):
+    def mutator(pdf):
+        page_count = len(pdf.pages)
+        _validate_insert_after_page(page_count, after_page)
+        reference_index = min(max(after_page - 1, 0), page_count - 1)
+        media_box = pdf.pages[reference_index].MediaBox
+        page_size = (float(media_box[2]) - float(media_box[0]), float(media_box[3]) - float(media_box[1]))
+        blank_page = pdf.add_blank_page(page_size=page_size)
+        pdf.pages.remove(blank_page)
+        pdf.pages.insert(after_page, blank_page)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def move_page_after(pdf_path, source_page, after_page):
+    def mutator(pdf):
+        page_count = len(pdf.pages)
+        if page_count < 1:
+            raise ValueError("target PDF has no pages")
+        if source_page < 1 or source_page > page_count:
+            raise ValueError(f"source-page {source_page} is outside the PDF page range 1-{page_count}")
+        if after_page < 0 or after_page > page_count:
+            raise ValueError(f"after-page {after_page} is outside the move range 0-{page_count}")
+        if source_page == after_page:
+            return
+
+        source = pdf.pages[source_page - 1]
+        target_objgen = None
+        if after_page > 0:
+            target_objgen = pdf.pages[after_page - 1].objgen
+
+        pdf.pages.remove(source)
+        if after_page == 0:
+            insert_index = 0
+        else:
+            insert_index = None
+            for index, page in enumerate(pdf.pages):
+                if page.objgen == target_objgen:
+                    insert_index = index + 1
+                    break
+            if insert_index is None:
+                raise ValueError("target page disappeared while reordering")
+        pdf.pages.insert(insert_index, source)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def move_pages_after(pdf_path, page_ranges, after_page):
+    def mutator(pdf):
+        page_count = len(pdf.pages)
+        pages = parse_page_ranges(page_ranges, page_count)
+        moved_page_numbers = set(pages)
+        if after_page < 0 or after_page > page_count:
+            raise ValueError(f"after-page {after_page} is outside the move range 0-{page_count}")
+        if after_page in moved_page_numbers:
+            return
+
+        target_objgen = None
+        if after_page > 0:
+            target_objgen = pdf.pages[after_page - 1].objgen
+
+        moved_pages = [pdf.pages[page - 1] for page in pages]
+        for page in sorted(pages, reverse=True):
+            pdf.pages.remove(pdf.pages[page - 1])
+
+        if after_page == 0:
+            insert_index = 0
+        else:
+            insert_index = None
+            for index, page in enumerate(pdf.pages):
+                if page.objgen == target_objgen:
+                    insert_index = index + 1
+                    break
+            if insert_index is None:
+                raise ValueError("target page disappeared while reordering")
+
+        for moved_page in moved_pages:
+            pdf.pages.insert(insert_index, moved_page)
+            insert_index += 1
+
+    mutate_pages(pdf_path, mutator)
+
+
+def delete_pages(pdf_path, page_ranges):
+    def mutator(pdf):
+        page_count = len(pdf.pages)
+        pages = parse_page_ranges(page_ranges, page_count)
+        if len(pages) >= page_count:
+            raise ValueError("cannot delete all pages; at least one page must remain")
+        for page in sorted(pages, reverse=True):
+            pdf.pages.remove(pdf.pages[page - 1])
+
+    mutate_pages(pdf_path, mutator)
+
+
+def rotate_pages(pdf_path, page_ranges, angle):
+    if angle not in {90, 180, 270}:
+        raise ValueError("angle must be 90, 180, or 270")
+
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        for page_number in pages:
+            page = pdf.pages[page_number - 1]
+            current_rotation = int(page.get("/Rotate", 0))
+            page.Rotate = (current_rotation + angle) % 360
+
+    mutate_pages(pdf_path, mutator)
+
+
+def extract_pages(pdf_path, page_ranges, output_pdf_path):
+    pdf_path = Path(pdf_path)
+    output_pdf_path = Path(output_pdf_path)
+    if output_pdf_path.resolve() == pdf_path.resolve():
+        raise ValueError("output PDF cannot overwrite the source PDF")
+    output_pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-extract-", dir=output_pdf_path.parent))
+    temp_pdf = temp_dir / output_pdf_path.name
+    try:
+        with pikepdf.open(pdf_path) as pdf:
+            pages = parse_page_ranges(page_ranges, len(pdf.pages))
+            extracted_pdf = pikepdf.Pdf.new()
+            for page_number in pages:
+                extracted_pdf.pages.append(pdf.pages[page_number - 1])
+            extracted_pdf.save(temp_pdf)
+
+        os.replace(temp_pdf, output_pdf_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def duplicate_pages(pdf_path, page_ranges):
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        clones = pikepdf.Pdf.new()
+        for page_number in pages:
+            clones.pages.append(pdf.pages[page_number - 1])
+
+        insert_index = max(pages)
+        for cloned_page in clones.pages:
+            pdf.pages.insert(insert_index, cloned_page)
+            insert_index += 1
+
+    mutate_pages(pdf_path, mutator)
+
+
+def reverse_pages(pdf_path, page_ranges):
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        if len(pages) < 2:
+            return
+
+        selected_pages = [pdf.pages[page_number - 1] for page_number in pages]
+        for page_number in sorted(pages, reverse=True):
+            pdf.pages.remove(pdf.pages[page_number - 1])
+        for target_page_number, moved_page in zip(pages, reversed(selected_pages)):
+            pdf.pages.insert(target_page_number - 1, moved_page)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def swap_pages(pdf_path, page_ranges):
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        if len(pages) != 2:
+            raise ValueError("swap-pages requires exactly two pages")
+
+        first_page, second_page = [pdf.pages[page_number - 1] for page_number in pages]
+        for page_number in sorted(pages, reverse=True):
+            pdf.pages.remove(pdf.pages[page_number - 1])
+        pdf.pages.insert(pages[0] - 1, second_page)
+        pdf.pages.insert(pages[1] - 1, first_page)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def replace_pages(pdf_path, page_ranges, source_pdf_path):
+    pdf_path = Path(pdf_path)
+    source_pdf_path = Path(source_pdf_path)
+    if not source_pdf_path.is_file():
+        raise FileNotFoundError(str(source_pdf_path))
+    if source_pdf_path.resolve() == pdf_path.resolve():
+        raise ValueError("source PDF must be different from the target PDF")
+
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        insert_index = pages[0] - 1
+        with pikepdf.open(source_pdf_path) as source_pdf:
+            if len(source_pdf.pages) < 1:
+                raise ValueError("source PDF has no pages")
+            for page_number in sorted(pages, reverse=True):
+                pdf.pages.remove(pdf.pages[page_number - 1])
+            for source_page in source_pdf.pages:
+                pdf.pages.insert(insert_index, source_page)
+                insert_index += 1
+
+    mutate_pages(pdf_path, mutator)
+
+
+def split_pages(pdf_path, page_ranges, output_dir, prefix=None):
+    pdf_path = Path(pdf_path)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prefix = str(prefix or pdf_path.stem).strip() or pdf_path.stem
+    temp_dir = Path(tempfile.mkdtemp(prefix=".okular-native-bookmark-split-", dir=output_dir))
+    try:
+        with pikepdf.open(pdf_path) as pdf:
+            pages = parse_page_ranges(page_ranges, len(pdf.pages))
+            for page_number in pages:
+                output_pdf = output_dir / f"{prefix}-pagina-{page_number:04d}.pdf"
+                if output_pdf.exists():
+                    raise FileExistsError(str(output_pdf))
+                temp_pdf = temp_dir / output_pdf.name
+                single_page_pdf = pikepdf.Pdf.new()
+                single_page_pdf.pages.append(pdf.pages[page_number - 1])
+                single_page_pdf.save(temp_pdf)
+                os.replace(temp_pdf, output_pdf)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def interleave_pages(pdf_path, page_ranges, source_pdf_path):
+    pdf_path = Path(pdf_path)
+    source_pdf_path = Path(source_pdf_path)
+    if not source_pdf_path.is_file():
+        raise FileNotFoundError(str(source_pdf_path))
+    if source_pdf_path.resolve() == pdf_path.resolve():
+        raise ValueError("source PDF must be different from the target PDF")
+
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        anchor_objgens = [pdf.pages[page_number - 1].objgen for page_number in pages]
+        with pikepdf.open(source_pdf_path) as source_pdf:
+            if len(source_pdf.pages) != len(pages):
+                raise ValueError(f"source PDF must have exactly {len(pages)} pages to interleave with the selection")
+            for anchor_objgen, source_page in zip(anchor_objgens, source_pdf.pages):
+                insert_index = None
+                for index, page in enumerate(pdf.pages):
+                    if page.objgen == anchor_objgen:
+                        insert_index = index + 1
+                        break
+                if insert_index is None:
+                    raise ValueError("target page disappeared while interleaving")
+                pdf.pages.insert(insert_index, source_page)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def crop_pages(pdf_path, page_ranges, left, top, right, bottom):
+    margins = (float(left), float(top), float(right), float(bottom))
+    if any(margin < 0 for margin in margins):
+        raise ValueError("crop margins cannot be negative")
+
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        for page_number in pages:
+            page = pdf.pages[page_number - 1]
+            base_box = page.get("/CropBox", page.MediaBox)
+            x0, y0, x1, y1 = (float(value) for value in base_box)
+            new_box = [x0 + margins[0], y0 + margins[3], x1 - margins[2], y1 - margins[1]]
+            if new_box[2] <= new_box[0] or new_box[3] <= new_box[1]:
+                raise ValueError(f"crop margins would remove page {page_number}")
+            page.CropBox = pikepdf.Array(new_box)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def resize_pages(pdf_path, page_ranges, width, height):
+    width = float(width)
+    height = float(height)
+    if width <= 0 or height <= 0:
+        raise ValueError("page width and height must be positive")
+
+    def mutator(pdf):
+        pages = parse_page_ranges(page_ranges, len(pdf.pages))
+        for page_number in pages:
+            page = pdf.pages[page_number - 1]
+            x0, y0, x1, y1 = (float(value) for value in page.MediaBox)
+            old_width = x1 - x0
+            old_height = y1 - y0
+            if old_width <= 0 or old_height <= 0:
+                raise ValueError(f"page {page_number} has an invalid MediaBox")
+
+            scale_x = width / old_width
+            scale_y = height / old_height
+            translate_x = x0 - scale_x * x0
+            translate_y = y0 - scale_y * y0
+            prefix = f"q\n{scale_x:.12g} 0 0 {scale_y:.12g} {translate_x:.12g} {translate_y:.12g} cm\n".encode("ascii")
+            page.contents_add(prefix, prepend=True)
+            page.contents_add(b"\nQ\n")
+            new_box = pikepdf.Array([x0, y0, x0 + width, y0 + height])
+            page.MediaBox = new_box
+            page.CropBox = pikepdf.Array(new_box)
+
+    mutate_pages(pdf_path, mutator)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Manage native PDF outline bookmarks for Ricardo's Okular fork")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    read_parser = subparsers.add_parser("read", help="print the native outline tree as JSON")
+    read_parser.add_argument("pdf")
+
+    add_parser = subparsers.add_parser("add", help="append a native bookmark to the PDF outline")
+    add_parser.add_argument("pdf")
+    add_parser.add_argument("--title", required=True)
+    add_parser.add_argument("--page", required=True, type=int)
+
+    insert_file_parser = subparsers.add_parser("insert-file", help="insert all pages from another PDF after a 1-based page number; use 0 for beginning")
+    insert_file_parser.add_argument("pdf")
+    insert_file_parser.add_argument("--source", required=True, help="source PDF whose pages will be inserted")
+    insert_file_parser.add_argument("--after-page", required=True, type=int, help="insert after this 1-based page number; 0 inserts at the beginning")
+    insert_file_parser.add_argument("--source-pages", help="1-based source page list/ranges such as 1,3-5")
+
+    insert_blank_parser = subparsers.add_parser("insert-blank", help="insert one blank page after a 1-based page number; use 0 for beginning")
+    insert_blank_parser.add_argument("pdf")
+    insert_blank_parser.add_argument("--after-page", required=True, type=int, help="insert after this 1-based page number; 0 inserts at the beginning")
+
+    move_page_parser = subparsers.add_parser("move-page-after", help="move one 1-based page after another 1-based page; use --after-page 0 for beginning")
+    move_page_parser.add_argument("pdf")
+    move_page_parser.add_argument("--source-page", required=True, type=int, help="1-based page to move")
+    move_page_parser.add_argument("--after-page", required=True, type=int, help="move after this 1-based page number; 0 moves to beginning")
+
+    move_pages_parser = subparsers.add_parser("move-pages-after", help="move selected 1-based pages after another 1-based page; use --after-page 0 for beginning")
+    move_pages_parser.add_argument("pdf")
+    move_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    move_pages_parser.add_argument("--after-page", required=True, type=int, help="move after this 1-based page number; 0 moves to beginning")
+
+    delete_pages_parser = subparsers.add_parser("delete-pages", help="delete selected 1-based pages")
+    delete_pages_parser.add_argument("pdf")
+    delete_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+
+    rotate_pages_parser = subparsers.add_parser("rotate-pages", help="rotate selected 1-based pages by a clockwise PDF angle")
+    rotate_pages_parser.add_argument("pdf")
+    rotate_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    rotate_pages_parser.add_argument("--angle", required=True, type=int, choices=(90, 180, 270), help="clockwise rotation angle")
+
+    extract_pages_parser = subparsers.add_parser("extract-pages", help="write selected 1-based pages to a new PDF")
+    extract_pages_parser.add_argument("pdf")
+    extract_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    extract_pages_parser.add_argument("--output", required=True, help="output PDF path")
+
+    duplicate_pages_parser = subparsers.add_parser("duplicate-pages", help="duplicate selected 1-based pages after the last selected page")
+    duplicate_pages_parser.add_argument("pdf")
+    duplicate_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+
+    reverse_pages_parser = subparsers.add_parser("reverse-pages", help="reverse the order of selected 1-based pages in place")
+    reverse_pages_parser.add_argument("pdf")
+    reverse_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+
+    swap_pages_parser = subparsers.add_parser("swap-pages", help="swap exactly two selected 1-based pages")
+    swap_pages_parser.add_argument("pdf")
+    swap_pages_parser.add_argument("--pages", required=True, help="exactly two 1-based pages such as 2,5")
+
+    replace_pages_parser = subparsers.add_parser("replace-pages", help="replace selected 1-based pages with all pages from another PDF")
+    replace_pages_parser.add_argument("pdf")
+    replace_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    replace_pages_parser.add_argument("--source", required=True, help="source PDF whose pages replace the selection")
+
+    split_pages_parser = subparsers.add_parser("split-pages", help="write selected pages as one PDF per page")
+    split_pages_parser.add_argument("pdf")
+    split_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    split_pages_parser.add_argument("--output-dir", required=True, help="directory that will receive one PDF per selected page")
+    split_pages_parser.add_argument("--prefix", help="output filename prefix")
+
+    interleave_pages_parser = subparsers.add_parser("interleave-pages", help="insert pages from another PDF after each selected page")
+    interleave_pages_parser.add_argument("pdf")
+    interleave_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    interleave_pages_parser.add_argument("--source", required=True, help="source PDF with exactly as many pages as the selection")
+
+    crop_pages_parser = subparsers.add_parser("crop-pages", help="set CropBox margins on selected 1-based pages")
+    crop_pages_parser.add_argument("pdf")
+    crop_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    crop_pages_parser.add_argument("--left", required=True, type=float, help="left margin in PDF points")
+    crop_pages_parser.add_argument("--top", required=True, type=float, help="top margin in PDF points")
+    crop_pages_parser.add_argument("--right", required=True, type=float, help="right margin in PDF points")
+    crop_pages_parser.add_argument("--bottom", required=True, type=float, help="bottom margin in PDF points")
+
+    resize_pages_parser = subparsers.add_parser("resize-pages", help="scale selected pages to a new MediaBox size")
+    resize_pages_parser.add_argument("pdf")
+    resize_pages_parser.add_argument("--pages", required=True, help="1-based page list/ranges such as 1,3-5")
+    resize_pages_parser.add_argument("--width", required=True, type=float, help="new page width in PDF points")
+    resize_pages_parser.add_argument("--height", required=True, type=float, help="new page height in PDF points")
+
+    write_parser = subparsers.add_parser("write", help="replace the native outline tree from a JSON file")
+    write_parser.add_argument("pdf")
+    write_parser.add_argument("--json", required=True)
+
+    rename_parser = subparsers.add_parser("rename", help="rename one native bookmark by its zero-based outline path")
+    rename_parser.add_argument("pdf")
+    rename_parser.add_argument("--path", required=True, help="zero-based path such as 0, 1/0, or 2.3")
+    rename_parser.add_argument("--title", required=True)
+
+    remove_parser = subparsers.add_parser("remove", help="remove one native bookmark by its zero-based outline path")
+    remove_parser.add_argument("pdf")
+    remove_parser.add_argument("--path", required=True, help="zero-based path such as 0, 1/0, or 2.3")
+
+    move_parser = subparsers.add_parser("move-into", help="move one native bookmark to become the last child of another bookmark")
+    move_parser.add_argument("pdf")
+    move_parser.add_argument("--source", required=True, help="zero-based source path such as 0 or 1/0")
+    move_parser.add_argument("--target", required=True, help="zero-based target parent path such as 2 or 1/0")
+
+    move_before_parser = subparsers.add_parser("move-before", help="move one native bookmark to become the previous sibling of another bookmark")
+    move_before_parser.add_argument("pdf")
+    move_before_parser.add_argument("--source", required=True, help="zero-based source path such as 0 or 1/0")
+    move_before_parser.add_argument("--target", required=True, help="zero-based target sibling path such as 2 or 1/0")
+
+    move_after_parser = subparsers.add_parser("move-after", help="move one native bookmark to become the next sibling of another bookmark")
+    move_after_parser.add_argument("pdf")
+    move_after_parser.add_argument("--source", required=True, help="zero-based source path such as 0 or 1/0")
+    move_after_parser.add_argument("--target", required=True, help="zero-based target sibling path such as 2 or 1/0")
+
+    remove_many_parser = subparsers.add_parser("remove-many", help="remove several native bookmarks in a single atomic save")
+    remove_many_parser.add_argument("pdf")
+    remove_many_parser.add_argument("--paths", required=True, help="comma-separated zero-based paths such as 0,1/2,3/1")
+
+    move_into_many_parser = subparsers.add_parser("move-into-many", help="move several native bookmarks to become the last children of another bookmark, preserving order")
+    move_into_many_parser.add_argument("pdf")
+    move_into_many_parser.add_argument("--sources", required=True, help="comma-separated zero-based source paths such as 0,1/2,3/1")
+    move_into_many_parser.add_argument("--target", required=True, help="zero-based target parent path such as 2 or 1/0")
+
+    move_before_many_parser = subparsers.add_parser("move-before-many", help="move several native bookmarks to become previous siblings of another bookmark, preserving order")
+    move_before_many_parser.add_argument("pdf")
+    move_before_many_parser.add_argument("--sources", required=True, help="comma-separated zero-based source paths such as 0,1/2,3/1")
+    move_before_many_parser.add_argument("--target", required=True, help="zero-based target sibling path such as 2 or 1/0")
+
+    move_after_many_parser = subparsers.add_parser("move-after-many", help="move several native bookmarks to become next siblings of another bookmark, preserving order")
+    move_after_many_parser.add_argument("pdf")
+    move_after_many_parser.add_argument("--sources", required=True, help="comma-separated zero-based source paths such as 0,1/2,3/1")
+    move_after_many_parser.add_argument("--target", required=True, help="zero-based target sibling path such as 2 or 1/0")
+
+    args = parser.parse_args(argv)
+    pdf_path = Path(args.pdf)
+    if not pdf_path.is_file():
+        raise FileNotFoundError(str(pdf_path))
+    if args.command in {"extract-pages", "split-pages"}:
+        if not os.access(pdf_path, os.R_OK):
+            raise PermissionError(f"PDF is not readable: {pdf_path}")
+    elif not os.access(pdf_path, os.R_OK | os.W_OK):
+        raise PermissionError(f"PDF is not readable and writable: {pdf_path}")
+
+    if args.command == "read":
+        print(json.dumps(read_outline(pdf_path), ensure_ascii=False, indent=2))
+    elif args.command == "add":
+        add_bookmark(pdf_path, args.title, args.page)
+    elif args.command == "insert-file":
+        insert_pages_from_pdf(pdf_path, args.source, args.after_page, args.source_pages)
+    elif args.command == "insert-blank":
+        insert_blank_page(pdf_path, args.after_page)
+    elif args.command == "move-page-after":
+        move_page_after(pdf_path, args.source_page, args.after_page)
+    elif args.command == "move-pages-after":
+        move_pages_after(pdf_path, args.pages, args.after_page)
+    elif args.command == "delete-pages":
+        delete_pages(pdf_path, args.pages)
+    elif args.command == "rotate-pages":
+        rotate_pages(pdf_path, args.pages, args.angle)
+    elif args.command == "extract-pages":
+        extract_pages(pdf_path, args.pages, args.output)
+    elif args.command == "duplicate-pages":
+        duplicate_pages(pdf_path, args.pages)
+    elif args.command == "reverse-pages":
+        reverse_pages(pdf_path, args.pages)
+    elif args.command == "swap-pages":
+        swap_pages(pdf_path, args.pages)
+    elif args.command == "replace-pages":
+        replace_pages(pdf_path, args.pages, args.source)
+    elif args.command == "split-pages":
+        split_pages(pdf_path, args.pages, args.output_dir, args.prefix)
+    elif args.command == "interleave-pages":
+        interleave_pages(pdf_path, args.pages, args.source)
+    elif args.command == "crop-pages":
+        crop_pages(pdf_path, args.pages, args.left, args.top, args.right, args.bottom)
+    elif args.command == "resize-pages":
+        resize_pages(pdf_path, args.pages, args.width, args.height)
+    elif args.command == "write":
+        with open(args.json, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        outline_nodes = payload.get("outline", payload)
+        if not isinstance(outline_nodes, list):
+            raise ValueError("JSON must be an outline list or an object with an outline list")
+        write_outline(pdf_path, outline_nodes)
+    elif args.command == "rename":
+        rename_bookmark(pdf_path, args.path, args.title)
+    elif args.command == "remove":
+        remove_bookmark(pdf_path, args.path)
+    elif args.command == "move-into":
+        move_bookmark_into(pdf_path, args.source, args.target)
+    elif args.command == "move-before":
+        move_bookmark_before(pdf_path, args.source, args.target)
+    elif args.command == "move-after":
+        move_bookmark_after(pdf_path, args.source, args.target)
+    elif args.command == "remove-many":
+        remove_bookmarks(pdf_path, _split_path_list(args.paths))
+    elif args.command == "move-into-many":
+        move_bookmarks_into(pdf_path, _split_path_list(args.sources), args.target)
+    elif args.command == "move-before-many":
+        move_bookmarks_before(pdf_path, _split_path_list(args.sources), args.target)
+    elif args.command == "move-after-many":
+        move_bookmarks_after(pdf_path, _split_path_list(args.sources), args.target)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except Exception as exc:
+        print(f"okular-native-bookmark: {exc}", file=sys.stderr)
+        raise SystemExit(1)

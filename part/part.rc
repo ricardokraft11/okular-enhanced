@@ -1,0 +1,227 @@
+<?xml version="1.0"?>
+<!DOCTYPE gui SYSTEM "kpartgui.dtd">
+<gui name="okular_part" version="74">
+<MenuBar>
+  <Menu name="file"><text>&amp;File</text>
+    <Action name="get_new_stuff" group="file_open"/>
+    <Action name="import_ps" group="file_open"/>
+    <Action name="file_save" group="file_save"/>
+    <Action name="file_save_as" group="file_save"/>
+    <Action name="file_reload" group="file_save"/>
+    <Action name="file_print" group="file_print"/>
+    <Action name="file_print_preview" group="file_print"/>
+    <Action name="open_containing_folder" group="file_print"/>
+    <Action name="properties" group="file_print"/>
+    <Action name="embedded_files" group="file_print"/>
+    <Action name="file_export_as" group="file_print"/>
+    <Action name="file_share" group="file_print"/>
+  </Menu>
+  <Menu name="edit"><text>&amp;Edit</text>
+    <Action name="edit_undo"/>
+    <Action name="edit_redo"/>
+    <Separator/>
+    <Action name="edit_copy"/>
+    <Action name="edit_copy_without_line_breaks"/>
+    <Separator/>
+    <Action name="edit_select_all"/>
+    <Action name="edit_select_all_current_page"/>
+    <Separator/>
+    <Action name="edit_find"/>
+    <Action name="edit_find_next"/>
+    <Action name="edit_find_prev"/>
+  </Menu>
+  <Menu name="view"><text>&amp;View</text>
+    <Action name="presentation"/>
+    <Separator/>
+    <Action name="view_zoom_out"/>
+    <Action name="view_zoom_in"/>
+    <Action name="view_actual_size"/>
+    <Action name="view_fit_to_width"/>
+    <Action name="view_fit_to_page"/>
+    <Action name="view_auto_fit"/>
+    <Separator/>
+    <Action name="view_render_mode"/>
+    <Separator/>
+    <Menu name="view_orientation"><text>&amp;Orientation</text>
+      <Action name="view_orientation_rotate_ccw"/>
+      <Action name="view_orientation_rotate_cw"/>
+      <Action name="view_orientation_original"/>
+    </Menu>
+    <Action name="view_trim_mode"/>
+    <Separator/>
+    <Action name="view_toggle_forms"/>
+  </Menu>
+  <Menu name="go"><text>&amp;Go</text>
+    <Action name="go_previous"/>
+    <Action name="go_next"/>
+    <Separator/>
+    <Action name="first_page"/>
+    <Action name="last_page"/>
+    <Separator/>
+    <Action name="go_document_back"/>
+    <Action name="go_document_forward" />
+    <Separator/>
+    <Action name="go_goto_page"/>
+  </Menu>
+  <Menu name="bookmarks"><text>&amp;Bookmarks</text>
+    <Action name="bookmark_add"/>
+    <Action name="rename_bookmark"/>
+    <Action name="previous_bookmark"/>
+    <Action name="next_bookmark" />
+    <Separator/>
+    <ActionList name="bookmarks_currentdocument" />
+  </Menu>
+  <Menu name="tools"><text>&amp;Tools</text>
+    <Action name="mouse_drag"/>
+    <Action name="mouse_zoom"/>
+    <Action name="mouse_select"/>
+    <Action name="mouse_textselect"/>
+    <Action name="mouse_tableselect"/>
+    <Action name="mouse_magnifier"/>
+    <Separator/>
+    <Action name="mouse_toggle_annotate"/>
+    <Separator/>
+    <Action name="add_digital_signature"/>
+    <Separator/>
+    <Action name="speak_document"/>
+    <Action name="speak_from_current_page"/>
+    <Action name="speak_current_page"/>
+    <Action name="speak_stop_all"/>
+    <Action name="speak_pause_resume"/>
+    <Separator/>
+    <Action name="pdf_edit_ocr_recognize"/>
+  </Menu>
+  <Menu name="settings"><text>&amp;Settings</text>
+    <Action name="colorscheme_menu" group="show_merge"/>
+    <Action name="show_leftpanel" group="show_merge"/>
+    <Action name="show_bottombar" group="show_merge"/>
+    <Action name="options_configure_generators" group="configure_merge"/>
+    <Action name="options_configure_ai_apis" group="configure_merge"/>
+    <Action name="options_configure" group="configure_merge"/>
+  </Menu>
+  <Menu name="help"><text>&amp;Help</text>
+    <Action name="help_about_backend" group="about_merge"/>
+  </Menu>
+</MenuBar>
+<ToolBar name="mainToolBar" iconSize="18"><text>Main Toolbar</text>
+  <Action name="show_leftpanel"/>
+  <Separator/>
+  <Action name="view_zoom_in"/>
+  <Action name="view_zoom_out"/>
+  <Action name="zoom_to" />
+  <Action name="view_render_mode"/>
+  <Action name="pdf_organize_dashboard"/>
+  <Action name="pdf_edit_dashboard"/>
+  <Spacer/>
+  <Action name="page_number"/>
+  <Spacer/>
+  <Spacer/>
+  <Action name="mouse_drag"/>
+  <Action name="mouse_selecttools"/>
+  <Separator/>
+  <Action name="annotation_favorites"/>
+  <Separator/>
+  <Action name="hamburger_menu"/>
+</ToolBar>
+<ToolBar name="pageOrganizerToolBar" iconText="textundericon" newline="true" hidden="true" iconSize="20"><text>Organizar páginas</text>
+  <Action name="pdf_organize_return_to_view"/>
+  <Separator/>
+  <Action name="pdf_organize_insert"/>
+  <Separator/>
+  <Action name="pdf_organize_delete_pages"/>
+  <Action name="pdf_organize_extract_pages"/>
+  <Action name="pdf_organize_reverse_pages"/>
+  <Action name="pdf_organize_rearrange_pages"/>
+  <Action name="pdf_organize_move_pages"/>
+  <Action name="pdf_organize_duplicate_pages"/>
+  <Action name="pdf_organize_replace_pages"/>
+  <Action name="pdf_organize_split_pages"/>
+  <Action name="pdf_organize_swap_pages"/>
+  <Action name="pdf_organize_interleave_pages"/>
+  <Separator/>
+  <Action name="pdf_organize_rotate_left"/>
+  <Action name="pdf_organize_rotate_right"/>
+  <Action name="pdf_organize_crop_pages"/>
+  <Action name="pdf_organize_resize_pages"/>
+</ToolBar>
+<ToolBar name="pdfEditToolBar" iconText="icononly" newline="true" hidden="true" iconSize="20"><text>Editar PDF</text>
+  <Action name="pdf_edit_return_to_view"/>
+  <Separator/>
+  <Action name="pdf_edit_undo"/>
+  <Action name="pdf_edit_redo"/>
+  <Separator/>
+  <Action name="pdf_edit_select_all"/>
+  <Action name="pdf_edit_copy"/>
+  <Action name="pdf_edit_paste"/>
+  <Action name="pdf_edit_pending_operations"/>
+  <Action name="pdf_edit_diagnostics"/>
+  <Action name="pdf_edit_discard_all"/>
+  <Separator/>
+  <Action name="pdf_edit_select"/>
+  <Action name="pdf_edit_text"/>
+  <Action name="pdf_edit_rectangle"/>
+  <Action name="pdf_edit_ellipse"/>
+  <Action name="pdf_edit_line"/>
+  <Action name="pdf_edit_whiteout"/>
+  <Action name="pdf_edit_redaction"/>
+  <Action name="pdf_edit_image"/>
+  <Separator/>
+  <Action name="pdf_edit_edit_text"/>
+  <Action name="pdf_edit_font"/>
+  <Action name="pdf_edit_decrease_font"/>
+  <Action name="pdf_edit_increase_font"/>
+  <Action name="pdf_edit_stroke_color"/>
+  <Action name="pdf_edit_fill_color"/>
+  <Action name="pdf_edit_line_width"/>
+  <Action name="pdf_edit_save_style_preset"/>
+  <Action name="pdf_edit_style_preset"/>
+  <Separator/>
+  <Action name="pdf_edit_bring_front"/>
+  <Action name="pdf_edit_send_back"/>
+  <Action name="pdf_edit_group"/>
+  <Action name="pdf_edit_ungroup"/>
+  <Action name="pdf_edit_duplicate"/>
+  <Action name="pdf_edit_delete"/>
+  <Separator/>
+  <Action name="pdf_edit_apply"/>
+</ToolBar>
+<ActionProperties scheme="Default">
+  <Action priority="0" name="show_leftpanel"/>
+  <Action priority="0" name="view_zoom_out"/>
+  <Action priority="0" name="view_zoom_in"/>
+</ActionProperties>
+<ToolBar name="annotationToolBar" iconText="icononly" newline="true" hidden="true"><text>Annotation Toolbar</text>
+  <Action name="annotation_highlighter"/>
+  <Action name="annotation_underline"/>
+  <Action name="annotation_squiggle"/>
+  <Action name="annotation_strike_out"/>
+  <Action name="annotation_typewriter"/>
+  <Action name="annotation_inline_note"/>
+  <Action name="annotation_popup_note"/>
+  <Action name="annotation_freehand_line"/>
+  <Action name="annotation_geometrical_shape"/>
+  <Action name="annotation_stamp"/>
+  <Separator/>
+  <Action name="annotation_settings_width"/>
+  <Action name="annotation_settings_color"/>
+  <Action name="annotation_settings_inner_color"/>
+  <Action name="annotation_settings_opacity"/>
+  <Action name="annotation_settings_font"/>
+  <Action name="annotation_settings_advanced"/>
+  <Separator/>
+  <Action name="annotation_bookmark"/>
+  <Action name="annotation_settings_pin"/>
+  <Separator/>
+  <Action name="pdf_add_native_bookmark"/>
+  <Separator/>
+  <Action name="ai_chat_local"/>
+  <Action name="ai_chat_chatgpt"/>
+  <Action name="ai_chat_claude"/>
+  <Action name="ai_chat_gemini"/>
+  <Spacer/>
+  <Action name="hide_annotation_toolbar"/>
+</ToolBar>
+<ToolBar name="quickAnnotationToolBar" iconText="icononly" newline="true" hidden="true" position="right" iconSize="32"><text>Quick Annotation Toolbar</text>
+    <Action name="quick_annotation_action_bar"/>
+</ToolBar>
+</gui>

@@ -1,0 +1,52 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 3,
+    "objects": [
+      {
+        "editableText": true,
+        "font": "Helvetica",
+        "fontBaseName": "Helvetica",
+        "fontResource": "/F1",
+        "rect": [
+          0.123077,
+          0.140147,
+          0.585577,
+          0.186029
+        ],
+        "text": "Mixed fixture text",
+        "type": "text"
+      },
+      {
+        "editableShape": true,
+        "rect": [
+          0.123077,
+          0.226471,
+          0.7,
+          0.338235
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      },
+      {
+        "imageName": "/FormXob.b72d7ecc3fac71bfa9617c3e7a29f7c4",
+        "rect": [
+          0.130769,
+          0.376471,
+          0.292308,
+          0.5
+        ],
+        "type": "image"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      260.0,
+      340.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

@@ -1,0 +1,33 @@
+#!/usr/bin/python3.14
+# SPDX-FileCopyrightText: 2026 Ricardo CSC
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Entry point for the okular-pdf-edit helper.
+
+Source code lives in `okular_pdf_edit_pkg/`; this script is a thin shim that:
+
+1. Adds its directory to `sys.path` so the package is importable both when
+   invoked from the source tree and from runtime install locations
+   (`~/.local/bin/okular-pdf-edit`, `~/.local/share/okular-ai/okular-pdf-edit`).
+2. Re-exports the legacy flat namespace so tests that load this script via
+   `importlib.machinery.SourceFileLoader` continue to access functions as
+   `helper.foo` without modification.
+3. Dispatches to `okular_pdf_edit_pkg.cli.main()` when run directly.
+"""
+
+import sys
+from pathlib import Path
+
+# Make the package importable regardless of how this script is invoked.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+# Backwards-compatible flat namespace for tests and for any caller that
+# imports this script directly via SourceFileLoader.
+from okular_pdf_edit_pkg.legacy import *  # noqa: F401, F403, E402
+
+
+if __name__ == "__main__":
+    from okular_pdf_edit_pkg.cli import main  # noqa: E402
+
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,30 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 1,
+    "objects": [
+      {
+        "editableText": true,
+        "font": "Helvetica",
+        "fontBaseName": "Helvetica",
+        "fontResource": "/F1",
+        "rect": [
+          0.133333,
+          0.151875,
+          0.455833,
+          0.196875
+        ],
+        "text": "Form fixture",
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      240.0,
+      320.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

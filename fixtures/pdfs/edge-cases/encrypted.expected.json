@@ -1,0 +1,9 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "error": "fixtures/pdfs/edge-cases/encrypted.pdf: invalid password",
+    "errorType": "PasswordError",
+    "ok": false
+  },
+  "schemaVersion": 1
+}

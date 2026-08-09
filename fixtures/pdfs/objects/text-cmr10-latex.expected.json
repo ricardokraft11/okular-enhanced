@@ -1,0 +1,45 @@
+{
+  "inspectPage": 1,
+  "inspection": {
+    "objectCount": 2,
+    "objects": [
+      {
+        "editWarning": "text font is not a simple Base14 Type1 font",
+        "editableText": false,
+        "font": "AAAAAA+DejaVuSerif",
+        "fontBaseName": "AAAAAA+DejaVuSerif",
+        "fontIsCidfont": false,
+        "fontResource": "/F2+0",
+        "rect": [
+          0.133333,
+          0.208437,
+          0.885833,
+          0.260938
+        ],
+        "text": "CMR-like fixture: E = mc^2",
+        "textRebakeAvailable": false,
+        "type": "text"
+      },
+      {
+        "editableShape": true,
+        "rect": [
+          0.125,
+          0.2375,
+          0.708333,
+          0.34375
+        ],
+        "shape": "rectangle",
+        "shapeEditKind": "rectangleRe",
+        "type": "shape"
+      }
+    ],
+    "ok": true,
+    "page": 1,
+    "pageSize": [
+      240.0,
+      320.0
+    ],
+    "version": 1
+  },
+  "schemaVersion": 1
+}

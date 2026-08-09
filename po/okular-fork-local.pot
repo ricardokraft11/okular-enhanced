@@ -1,0 +1,65 @@
+# Okular fork local messages.
+# Copyright (C) 2026 Ricardo CSC
+# This file is distributed under the same license as the Okular package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: okular-fork-local\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-05-06 00:00-0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: part/part.rc:124
+msgid "Organizar páginas"
+msgstr ""
+
+#: part/part.rc:145
+msgid "Editar PDF"
+msgstr ""
+
+#: part/pageview.cpp
+msgctxt "@action:button compact toolbar label"
+msgid "Editar"
+msgstr ""
+
+#: part/pageview.cpp
+msgid "Resumo local do PDF"
+msgstr ""
+
+#: part/pageview.cpp
+msgid "Mostrar resumo/contexto local sem enviar texto a provedores externos"
+msgstr ""
+
+#: part/pageview.cpp
+msgctxt "@action:button compact toolbar label"
+msgid "Tarja visual"
+msgstr ""
+
+#: part/pageview.cpp
+msgid "Tarja visual: o texto por baixo ainda não é removido do PDF. Use apenas como marcação, não como redaction segura."
+msgstr ""
+
+#: part/aiconfigdialog.cpp
+msgid "Purgar cache e histórico locais automaticamente"
+msgstr ""
+
+#: part/aiconfigdialog.cpp
+msgid "Idade máxima:"
+msgstr ""
+
+#: part/aiconfigdialog.cpp
+msgid "Tamanho máximo:"
+msgstr ""
+
+#: part/aichatdialog.cpp
+msgid "Modo somente leitura: nada é enviado a provedores externos, nenhuma chave é usada e este painel mostra apenas o contexto/resumo produzido localmente pelo Okular."
+msgstr ""
+
+#: README.md SECURITY.md
+msgid "Bookmarks nativos"
+msgstr ""
