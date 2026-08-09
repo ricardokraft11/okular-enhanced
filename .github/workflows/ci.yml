@@ -32,7 +32,8 @@ jobs:
             cups freetype2 fontconfig libtiff libspectre libkexiv2 djvulibre \
             ebook-tools kdegraphics-mobipocket poppler poppler-qt6 qca-qt6 \
             discount libzip qpdf zlib tesseract tesseract-data-eng \
-            python python-pytest python-pillow python-pikepdf python-fonttools
+            python python-pytest python-pillow python-pikepdf python-fonttools \
+            python-reportlab
 
       - name: Check out repository
         uses: actions/checkout@v5
