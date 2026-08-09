@@ -38,6 +38,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
+      - name: Prepare unprivileged test user
+        run: |
+          useradd --create-home ci
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+
       - name: Python syntax
         run: |
           /usr/bin/python -m compileall -q \
@@ -51,10 +56,10 @@ jobs:
 
       - name: Helper tests
         run: |
-          /usr/bin/python tools/test_okular_native_bookmark_cross_device.py
-          /usr/bin/python tools/test_okular_pdf_edit.py
-          /usr/bin/python tools/test_font_subset_embedding.py
-          /usr/bin/python tools/test_okular_pdf_edit_ocr.py
+          su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_native_bookmark_cross_device.py"
+          su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_pdf_edit.py"
+          su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_font_subset_embedding.py"
+          su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_pdf_edit_ocr.py"
 
       - name: Configure CMake
         run: |
