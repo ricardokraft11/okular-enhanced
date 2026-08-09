@@ -29,12 +29,13 @@ jobs:
             kcoreaddons kcrash kdbusaddons kdoctools kguiaddons ki18n kiconthemes \
             kio kirigami kparts kpty ktextwidgets kwallet kwindowsystem kxmlgui \
             purpose threadweaver phonon-qt6 \
-            cups freetype2 fontconfig ttf-dejavu libtiff libspectre libkexiv2 djvulibre \
+            cups freetype2 fontconfig ttf-dejavu gnu-free-fonts libtiff libspectre libkexiv2 djvulibre \
             ebook-tools kdegraphics-mobipocket poppler poppler-qt6 qca-qt6 \
             discount libzip qpdf zlib tesseract tesseract-data-eng \
             tesseract-data-grc tesseract-data-lat tesseract-data-por \
-            python python-pytest python-pillow python-pikepdf python-fonttools \
+            python python-pip python-pytest python-pillow python-pikepdf python-fonttools \
             python-pymupdf python-reportlab
+          /usr/bin/python -m pip install --break-system-packages --no-cache-dir 'ocrmypdf==17.8.1'
 
       - name: Check out repository
         uses: actions/checkout@v5
