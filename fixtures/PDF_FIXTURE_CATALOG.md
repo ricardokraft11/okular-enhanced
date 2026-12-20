@@ -54,7 +54,7 @@ Preferir PDFs pequenos, gerados por script, sem conteudo privado.
 
 ## Regra de curadoria
 
-Nao adicionar PDFs privados, livros inteiros ou documentos privados de usuários. Se uma regressao exigir fixture derivada de arquivo real, reduza para o menor PDF sintético que reproduza o problema.
+Nao adicionar PDFs privados, livros inteiros ou documentos de trabalho de Ricardo. Se uma regressao exigir fixture derivada de arquivo real, reduza para o menor PDF sintético que reproduza o problema.
 
 ## Comandos Track 0
 

@@ -1,64 +1,72 @@
 # Okular Enhanced
 
 [![CI](https://github.com/ricardokraft11/okular-enhanced/actions/workflows/ci.yml/badge.svg)](https://github.com/ricardokraft11/okular-enhanced/actions/workflows/ci.yml)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/License-GPL--2.0--or--later-blue.svg)](LICENSE)
 
-Fork experimental do [Okular](https://okular.kde.org/) voltado a leitura acadêmica e manipulação de PDFs. O projeto preserva o visualizador do KDE e acrescenta, de forma incremental, quatro frentes: assistência por IA, bookmarks nativos, organização de páginas e edição de conteúdo PDF.
+*Read in [Português (Brasil)](README.pt-BR.md).*
 
-> **Estado do projeto:** protótipo funcional em desenvolvimento. Não há pacote binário nem garantia de estabilidade ou compatibilidade com PDFs arbitrários. Use cópias de arquivos importantes.
+An independent experimental fork of [KDE Okular](https://okular.kde.org/) focused on academic reading and native PDF manipulation on Linux. It keeps Okular's C++/Qt6/KDE Frameworks 6 viewer intact while incrementally adding four capabilities typically missing from open-source Linux PDF readers: **native PDF content editing**, **visual page organization**, **native PDF outline/bookmark editing**, and **optional AI reading assistance**.
 
-Este repositório não é um produto oficial do KDE e não implica endosso do projeto Okular. O upstream canônico continua em [invent.kde.org/graphics/okular](https://invent.kde.org/graphics/okular).
+> **Project status:** working prototype in active development. No binary packages are published yet; test on copies of important documents.
 
-## Recursos principais
+This repository is not an official KDE product and does not imply endorsement by the Okular team. Canonical upstream lives at [invent.kde.org/graphics/okular](https://invent.kde.org/graphics/okular).
 
-| Área | Estado | O que existe hoje |
+## Key Features
+
+| Area | Status | What is implemented |
 | --- | --- | --- |
-| **Assistência por IA** | Experimental | Resumo local; conversas opcionais com OpenAI e Gemini; contexto limitado e estimativa de custo; chaves no KWallet. Claude aparece na interface, mas ainda não possui integração de rede. |
-| **Bookmarks nativos** | Funcional | Criação, renomeação, remoção e reorganização por arrastar e soltar, gravadas no outline do próprio PDF. |
-| **Organização de páginas** | Funcional/experimental | Visão em miniaturas; seleção múltipla; inserção, exclusão, extração, duplicação, rotação, reordenação, substituição, divisão, intercalação, corte e redimensionamento. |
-| **Edição de PDF** | Experimental | Texto, formas, imagens, whiteout e tarja visual; seleção, redimensionamento, estilos, clipboard e undo/redo; edição conservadora de alguns objetos existentes e fallback visual para casos complexos. |
+| **Native PDF editing** | Experimental | Add and edit text, shapes, images, whiteout, and visual masks; formatting panel (`PdfTextFormatPanel`) with font/style persistence; native image cropping and rotation; font subset embedding; duplicate text-block deduplication; OCR helper; clipboard and undo/redo; conservative editing of existing PDF objects with visual fallback for complex structures. |
+| **Native bookmarks / outlines** | Functional | Create, rename, delete, and drag-and-drop reorder outlines written directly into the PDF's own outline tree. |
+| **Visual page organization** | Functional / experimental | Thumbnail dashboard with multi-selection; insert, delete, extract, duplicate, rotate, reorder, replace, split, interleave, crop, and resize pages. |
+| **Tabbed reading & AI assistance** | Experimental | Opens PDFs in tabs by default with a persistent tab bar; local summarization plus optional OpenAI and Gemini chat with context budgets, cost estimates, and KWallet secret storage (Claude UI hooks are scaffolded and ready for network integration). |
 
-## Limites importantes
+## Important Limitations
 
-- **Não é um substituto completo para Acrobat ou Foxit.** A edição semântica de objetos existentes ainda é deliberadamente conservadora.
-- **“Tarja visual” não é redação segura.** Ela cobre visualmente a página, mas não garante a remoção do conteúdo subjacente.
-- Fontes complexas, CMaps, Form XObjects, clipping, gradientes e paths arbitrários podem exigir fallback raster/visual e perder selecionabilidade.
-- As mutações atuam em arquivos locais e graváveis. PDFs protegidos, remotos ou sem permissão devem falhar sem alteração parcial.
-- As integrações externas de IA só enviam conteúdo quando o usuário aciona uma conversa. Leia [SECURITY.md](SECURITY.md) antes de habilitá-las.
+- **Not a drop-in replacement for Acrobat or Foxit.** Semantic editing of existing PDF objects is intentionally conservative to avoid corrupting documents.
+- **Visual masks are not secure redaction.** They cover content visually but do not guarantee removal of underlying PDF objects or text streams.
+- Complex fonts, custom CMaps, Form XObjects, clipping paths, gradients, and arbitrary vector paths may fall back to visual/raster overlays and lose text selectability.
+- Mutations operate only on local writable files; encrypted, remote, or read-only PDFs fail safely without partial writes.
+- External AI integrations never send document content until explicitly triggered by the user. See [SECURITY.md](SECURITY.md) before enabling remote providers.
 
-## Arquitetura do fork
+## Architecture
 
-A interface permanece em C++/Qt/KDE. Operações de PDF ficam isoladas em helpers Python testáveis:
+The desktop UI stays in C++/Qt6/KF6, while PDF inspection and mutation live in isolated, schema-validated Python helpers:
 
 ```text
 part/
-  aichatdialog.*          interface de conversa
-  aiconfigdialog.*        provedores, limites e privacidade
-  aicontext.*             preparação do contexto do PDF
-  pdfeditmodel.*          modelo e histórico de edição
-  pdfeditcontroller.*     ponte entre a UI e o helper
-  pageview.*              edição e organização visual
-  toc.*                   bookmarks/outlines
+  aichatdialog.*          AI conversation UI
+  aiconfigdialog.*        providers, context budgets, and privacy settings
+  aicontext.*             PDF context preparation
+  pdfeditmodel.*          edit state model and undo/redo history
+  pdftextformatpanel.*    text formatting controls and font/style persistence
+  pdfeditcontroller.*     bridge between Qt UI and the Python edit helper
+  pageview.*              interactive editing and visual page organization
+  toc.*                   native PDF outline/bookmark editor
+
+docs/edit-protocol/
+  v1.schema.json          versioned JSON protocol between C++ UI and Python helper
+  image-editing.md        image crop/rotate persistence contract
 
 tools/
-  okular-native-bookmark  outlines e operações de página (pikepdf)
-  okular-pdf-edit         edição e inspeção de conteúdo
-  okular_pdf_edit_pkg/    engine modular do helper
+  okular-native-bookmark  outlines and page operations (pikepdf)
+  okular-pdf-edit         CLI entrypoint for PDF inspection and mutation
+  okular_pdf_edit_pkg/    modular PDF engine (inspect, apply, fonts, images, OCR)
 ```
 
-O desenho procura manter falhas de parsing/mutação fora do processo da interface e cobrir as operações com testes automatizados.
+Keeping PDF parsing and rewriting out of the GUI process isolates crashes and makes every mutation layer independently testable with synthetic PDF fixtures.
 
-## Build local
+## Local Build
 
-A configuração mais testada é Arch Linux/CachyOS com Qt 6 e KDE Frameworks 6. Em outras distribuições, adapte os nomes dos pacotes.
+Tested on Arch Linux / CachyOS with Qt 6 and KDE Frameworks 6. On other Linux distributions, install the equivalent development packages.
 
-Dependências principais:
+Core dependencies:
 
-- compilação: CMake, Ninja, Extra CMake Modules, Qt 6 e KDE Frameworks 6;
-- PDF: Poppler/Qt 6, qpdf, pikepdf e Pillow;
-- edição de fontes: fontTools e fontconfig;
-- testes: Python 3, pytest e as dependências opcionais das áreas testadas.
+- Build: CMake, Ninja, Extra CMake Modules, Qt 6, KDE Frameworks 6
+- PDF processing: Poppler/Qt 6, qpdf, pikepdf, PyMuPDF, Pillow, ReportLab
+- Font & OCR helpers: fontTools, fontconfig, Tesseract (+ language packs), OCRmyPDF, unpaper
+- Tests: Python 3, pytest
 
-Configuração e build direcionado:
+Configure and build the plugin and fork unit tests:
 
 ```bash
 git clone https://github.com/ricardokraft11/okular-enhanced.git
@@ -68,71 +76,66 @@ cmake -S . -B build -G Ninja \
   -DBUILD_TESTING=ON \
   -DFORCE_NOT_REQUIRED_DEPENDENCIES=KF6DocTools
 
-cmake --build build --target okularpart pdfeditmodeltest aicontexttest -j "$(nproc)"
+cmake --build build --target okularpart pdfeditmodeltest pdftextformatpaneltest aicontexttest -j "$(nproc)"
 ```
 
-Também existe um helper de build para ambientes Arch-like:
+An Arch-oriented local build helper is also included:
 
 ```bash
 tools/build-okularpart-local.sh
 ```
 
-## Testes
+## Tests
 
-A matriz completa e os pré-requisitos estão em [TEST_MATRIX.md](TEST_MATRIX.md). O conjunto principal é:
+See [TEST_MATRIX.md](TEST_MATRIX.md) for the full validation matrix. Core suites run in GitHub Actions on every push inside an Arch Linux container:
 
 ```bash
 /usr/bin/python tools/test_okular_native_bookmark_cross_device.py
 /usr/bin/python tools/test_okular_pdf_edit.py
+/usr/bin/python tools/test_okular_pdf_images.py
+/usr/bin/python tools/test_pdf_text_layout.py
 /usr/bin/python tools/test_font_subset_embedding.py
 /usr/bin/python tools/test_okular_pdf_edit_ocr.py
 
-QT_QPA_PLATFORM=offscreen build/bin/pdfeditmodeltest
-QT_QPA_PLATFORM=offscreen build/bin/aicontexttest
+QT_QPA_PLATFORM=offscreen ctest --test-dir build \
+  -R '^(pdfeditmodeltest|pdftextformatpaneltest|aicontexttest)$' --output-on-failure
 ```
 
-A CI do GitHub executa os helpers Python, compila `okularpart` e roda os testes C++ específicos do fork em um contêiner Arch Linux.
+## User-Local Plugin Installation
 
-## Instalação local do plugin
-
-Para testar sem substituir o pacote oficial, instale o plugin em um prefixo do usuário:
+Test the compiled plugin without touching the system Okular package:
 
 ```bash
 mkdir -p ~/.local/lib/qt6/plugins/kf6/parts
 install -m 755 build/bin/kf6/parts/okularpart.so \
   ~/.local/lib/qt6/plugins/kf6/parts/okularpart.so
-```
-
-Garanta que o Qt procure o prefixo local antes de `/usr`:
-
-```bash
 export QT_PLUGIN_PATH="$HOME/.local/lib/qt6/plugins:/usr/lib/qt6/plugins"
 ```
 
-Feche todos os processos do Okular antes de reabrir. Para reverter, remova ou renomeie o plugin em `~/.local`; o pacote oficial em `/usr` volta a ser usado.
-
-Os helpers usados em runtime também precisam estar acessíveis pelo `PATH` ou pelo diretório de dados da aplicação. O script abaixo sincroniza o wrapper e o pacote Python:
+Sync the runtime Python helpers into your user prefix:
 
 ```bash
 tools/sync-okular-pdf-edit-runtime.sh
 ```
 
-## Documentação
+Close all Okular instances before relaunching. To revert, remove or rename `~/.local/lib/qt6/plugins/kf6/parts/okularpart.so`.
 
-- [CHANGELOG.md](CHANGELOG.md): mudanças públicas relevantes.
-- [CONTRIBUTING.md](CONTRIBUTING.md): como propor correções e validar alterações.
-- [SECURITY.md](SECURITY.md): privacidade, provedores externos e reporte de vulnerabilidades.
-- [TEST_MATRIX.md](TEST_MATRIX.md): validação por camada.
-- [PDF_EDITING_DEVELOPMENT_PLAN.md](PDF_EDITING_DEVELOPMENT_PLAN.md): roteiro técnico do editor de PDF.
-- [FORK_TODO.md](FORK_TODO.md): limitações e prioridades atuais.
-- [UPSTREAM_REBASE.md](UPSTREAM_REBASE.md): política de sincronização com o KDE.
+## Documentation
 
-## Contribuição e suporte
+- [CHANGELOG.md](CHANGELOG.md) — notable public changes
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contribution and test guidelines
+- [SECURITY.md](SECURITY.md) — privacy boundaries, external AI providers, and vulnerability reporting
+- [TEST_MATRIX.md](TEST_MATRIX.md) — layer-by-layer validation checklist
+- [PDF_EDITING_DEVELOPMENT_PLAN.md](PDF_EDITING_DEVELOPMENT_PLAN.md) — technical roadmap for the PDF editor
+- [FORK_TODO.md](FORK_TODO.md) — current limitations and engineering priorities
+- [UPSTREAM_REBASE.md](UPSTREAM_REBASE.md) — KDE upstream synchronization policy
 
-Relatos reproduzíveis e pull requests pequenos são bem-vindos. Use PDFs sintéticos ou redistribuíveis; não publique documentos confidenciais como fixtures. Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+## Contributing and Upstream Issues
 
-Para bugs do Okular original, use os [canais oficiais do KDE](https://bugs.kde.org/). Issues deste repositório devem se limitar às extensões do fork.
+Small, focused pull requests and reproducible bug reports with synthetic or redistributable PDFs are welcome (never attach confidential documents as fixtures). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licenciamento e atribuição
+For bugs present in stock Okular, please report them through [KDE's official bug tracker](https://bugs.kde.org/). Issues in this repository should focus on the fork's extensions.
 
-O código deriva do Okular e preserva os avisos SPDX e as atribuições contidas nos arquivos do projeto KDE. O repositório contém arquivos sob licenças compatíveis distintas; os textos integrais estão em [`LICENSES/`](LICENSES/). A licença aplicável a cada arquivo é indicada no respectivo cabeçalho SPDX.
+## License and Attribution
+
+This project is derived from KDE Okular and is primarily distributed under the **GNU General Public License v2.0 or later** ([`LICENSE`](LICENSE)), preserving all upstream SPDX headers and copyright notices. Individual files carry their exact SPDX license identifiers, with full license texts collected under [`LICENSES/`](LICENSES/).

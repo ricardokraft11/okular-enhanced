@@ -14,6 +14,7 @@ from ..util.pdf_state import (
     replace_page_content_stream,
 )
 from .deletes import validate_original_delete
+from .images import validate_original_image_edit
 from .io import assert_writable_target, load_operation, load_operations
 from .overlay_streams import operation_stream
 from .shapes import validate_original_shape_edit
@@ -73,7 +74,8 @@ def apply_original_edits(pdf, text_operations, text_rebake_operations, shape_ope
                 font_cache_hits += 1 if stats.get("cacheHit") else 0
                 font_system_matches += 1 if stats.get("systemMatchUsed") else 0
             elif edit_type == "shape":
-                start_index, end_index, replacement = validate_original_shape_edit(page, instructions, operation)
+                validator = validate_original_image_edit if str(operation.get("type", "")).lower() == "editoriginalimage" else validate_original_shape_edit
+                start_index, end_index, replacement = validator(page, instructions, operation)
                 applied_shapes += 1
             else:
                 start_index, end_index, replacement = validate_original_delete(page, instructions, operation)
@@ -135,7 +137,7 @@ def apply_operations(pdf_path, operations):
                 text_edit_operations.append(operation)
             elif op_type == "editoriginaltextrebake":
                 text_rebake_operations.append(operation)
-            elif op_type == "editoriginalshape":
+            elif op_type in {"editoriginalshape", "editoriginalimage"}:
                 shape_edit_operations.append(operation)
             elif op_type == "deleteoriginalobject":
                 if bool(operation.get("visualFallback")):

@@ -62,7 +62,8 @@
             "editOriginalTextRebake",
             "editOriginalShape",
             "deleteOriginalObject",
-            "visualOriginalObject"
+            "visualOriginalObject",
+            "editOriginalImage"
           ]
         },
         "page": {
@@ -126,8 +127,33 @@
             "delete",
             "move"
           ]
+        },
+        "imageCrop": {
+          "$ref": "#/$defs/rect"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "image",
+                  "editOriginalImage"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "rotation": {
+                "type": "number",
+                "multipleOf": 90
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

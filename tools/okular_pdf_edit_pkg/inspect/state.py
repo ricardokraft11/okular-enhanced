@@ -17,6 +17,8 @@ def default_inspection_state():
         "textLineMatrix": (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
         "textLeading": 0.0,
         "inText": False,
+        "imageClipActive": False,
+        "imageEditBBox": None,
     }
 
 def copy_inspection_state(state):
@@ -31,6 +33,8 @@ def copy_inspection_state(state):
         "textLineMatrix": tuple(state["textLineMatrix"]),
         "textLeading": state["textLeading"],
         "inText": state["inText"],
+        "imageClipActive": state.get("imageClipActive", False),
+        "imageEditBBox": state.get("imageEditBBox"),
     }
 
 def move_text_line(state, tx, ty):
@@ -46,6 +50,8 @@ def update_inspection_state_from_instruction(state, state_stack, instruction):
     elif operator == "Q":
         if state_stack:
             state.update(state_stack.pop())
+    elif operator in {"W", "W*"} or (operator == "Tr" and operands and int(operands[0]) >= 4):
+        state["imageClipActive"] = True
     elif operator == "cm" and len(operands) == 6:
         state["ctm"] = matrix_multiply(state["ctm"], tuple(float(value) for value in operands))
     elif operator == "w" and len(operands) == 1:

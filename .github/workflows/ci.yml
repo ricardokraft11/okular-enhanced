@@ -53,6 +53,8 @@ jobs:
             tools/okular_pdf_edit_pkg \
             tools/test_okular_native_bookmark_cross_device.py \
             tools/test_okular_pdf_edit.py \
+            tools/test_okular_pdf_images.py \
+            tools/test_pdf_text_layout.py \
             tools/test_font_subset_embedding.py \
             tools/test_okular_pdf_edit_ocr.py
 
@@ -60,6 +62,7 @@ jobs:
         run: |
           su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_native_bookmark_cross_device.py"
           su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_pdf_edit.py"
+          su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_pdf_images.py && /usr/bin/python tools/test_pdf_text_layout.py"
           su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_font_subset_embedding.py"
           su ci -s /bin/sh -c "cd '$GITHUB_WORKSPACE' && /usr/bin/python tools/test_okular_pdf_edit_ocr.py"
 
@@ -70,9 +73,9 @@ jobs:
             -DFORCE_NOT_REQUIRED_DEPENDENCIES=KF6DocTools
 
       - name: Build plugin and fork tests
-        run: cmake --build build-ci --target okularpart pdfeditmodeltest aicontexttest -j 2
+        run: cmake --build build-ci --target okularpart pdfeditmodeltest pdftextformatpaneltest aicontexttest -j 2
 
       - name: Run C++ fork tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build-ci -R '^(pdfeditmodeltest|aicontexttest)$' --output-on-failure
+        run: ctest --test-dir build-ci -R '^(pdfeditmodeltest|pdftextformatpaneltest|aicontexttest)$' --output-on-failure

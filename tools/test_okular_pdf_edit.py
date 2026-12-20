@@ -266,6 +266,48 @@ def shape_edit_operation(obj, **changes):
 
 
 class OkularPdfEditHelperTest(unittest.TestCase):
+    def test_dependent_text_operators_do_not_allow_native_style_replacement(self):
+        helper = load_helper()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dependent.pdf"
+            make_original_text_pdf(path)
+            with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+                pdf.pages[0].Contents = pdf.make_stream(b"BT /F1 12 Tf 1 0 0 1 20 220 Tm (Hello) Tj 0 -40 Td (World) Tj ET")
+                pdf.save(path)
+            objects = helper.inspect_page(path, 1)["objects"]
+            self.assertTrue(any(obj.get("type") == "text" for obj in objects))
+            self.assertFalse(any(obj.get("replaceTextStyleNatively") for obj in objects))
+
+    def test_original_text_style_replacement_embeds_chosen_font(self):
+        helper = load_helper()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "styled.pdf"
+            make_original_text_pdf(path)
+            original = helper.inspect_page(path, 1)["objects"][0]
+            self.assertTrue(original.get("replaceTextStyleNatively"))
+            helper.apply_operations(path, {"operations": [
+                dict(original, type="deleteOriginalObject", originalType="text", page=1, oldText=original["text"]),
+                dict(type="text", page=1, rect=[.1,.1,.9,.45], text="Novo texto", font="DejaVu Sans", fontStyle="Bold", fontWeight=700, fontSize=24, embedFont=True, underline=True),
+            ]})
+            assert_pdf_integrity(path)
+            assert_text_searchable(path, "Novo texto")
+            extracted = subprocess.check_output(["pdftotext", str(path), "-"], text=True)
+            self.assertNotIn("Hello", extracted)
+            with pikepdf.open(path) as pdf:
+                self.assertTrue(any("/DescendantFonts" in font and "/FontFile2" in font.DescendantFonts[0].FontDescriptor for font in pdf.pages[0].Resources.Font.values()))
+
+    def test_long_text_is_clipped_to_its_box(self):
+        from okular_pdf_edit_pkg.qa.render_diff import render_pdf_pages
+        helper = load_helper()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "long.pdf"
+            make_pdf(path)
+            helper.apply_operations(path, {"operations": [dict(type="text", page=1, rect=[.1,.1,.3,.3], text="MMMMMMMMMMMMMMMMMMMM", font="Helvetica", fontSize=24)]})
+            rendered = render_pdf_pages(path, dpi=72)[0]
+            outside = rendered.crop((62,0,200,300))
+            self.assertEqual(outside.getextrema(), ((255,255),(255,255),(255,255)))
+
+
     @with_render_diff(tolerance=0.001)
     def test_render_diff_decorator_accepts_matching_helper_output(self):
         helper = load_helper()

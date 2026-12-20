@@ -231,7 +231,7 @@ Shell::Shell(const QString &serializedOptions)
         m_tabWidget = new QTabWidget(this);
         m_tabWidget->setTabsClosable(true);
         m_tabWidget->setElideMode(Qt::ElideRight);
-        m_tabWidget->tabBar()->hide();
+        m_tabWidget->setTabBarAutoHide(false);
         m_tabWidget->setDocumentMode(true);
         m_tabWidget->setMovable(true);
 
@@ -941,7 +941,6 @@ void Shell::closeTab(int tab)
         m_closedTabUrls.append(url);
 
         if (m_tabWidget->count() == 1) {
-            m_tabWidget->tabBar()->hide();
             m_nextTabAction->setEnabled(false);
             m_prevTabAction->setEnabled(false);
         }
@@ -972,9 +971,8 @@ void Shell::openNewTab(const QUrl &url, const QString &serializedOptions)
         }
     }
 
-    // Tabs are hidden when there's only one, so show it
+    // Enable tab navigation when opening a second document.
     if (m_tabs.size() == 1) {
-        m_tabWidget->tabBar()->show();
         m_nextTabAction->setEnabled(true);
         m_prevTabAction->setEnabled(true);
     }

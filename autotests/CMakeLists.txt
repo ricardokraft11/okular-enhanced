@@ -188,3 +188,8 @@ ecm_add_test(toggleactionmenutest.cpp ../part/toggleactionmenu.cpp
     TEST_NAME "toggleactionmenutest"
     LINK_LIBRARIES Qt6::Test KF6::WidgetsAddons
 )
+
+ecm_add_test(pdftextformatpaneltest.cpp ../part/pdftextformatpanel.cpp
+    TEST_NAME "pdftextformatpaneltest"
+    LINK_LIBRARIES Qt6::Widgets Qt6::Test KF6::I18n
+)

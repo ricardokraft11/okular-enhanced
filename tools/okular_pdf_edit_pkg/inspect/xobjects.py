@@ -21,12 +21,15 @@ def inspect_xobject(page, state, name, source_index, objects, warnings, seen_war
         matrix_transform_point(state["ctm"], 1.0, 1.0),
         matrix_transform_point(state["ctm"], 0.0, 1.0),
     ]
+    edit_bbox = state.get("imageEditBBox")
+    has_edit_bbox = isinstance(edit_bbox, list) and len(edit_bbox) == 4
     add_inspected_object(page, objects, {
         "type": "image",
         "page": 0,
         "sourceOperationIndex": source_index,
         "imageName": name,
+        "imageTransformable": has_edit_bbox or not state.get("imageClipActive", False),
         "imageWidth": int(xobject.get("/Width", 0) or 0),
         "imageHeight": int(xobject.get("/Height", 0) or 0),
-    }, bounding_rect(points))
+    }, edit_bbox if has_edit_bbox else bounding_rect(points))
 

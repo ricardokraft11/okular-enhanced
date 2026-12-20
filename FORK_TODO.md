@@ -1,6 +1,6 @@
-# Roadmap resumido do fork
+# TODO real do fork Okular de Ricardo
 
-Este arquivo separa as prioridades deste fork do `TODO` herdado do Okular/KDE. O arquivo upstream ainda pode conter contexto histórico útil, mas não é o mapa de produto deste repositório.
+Este arquivo separa as prioridades do fork privado do `TODO` herdado do Okular/KDE. O arquivo upstream ainda pode conter contexto histórico útil, mas não é o mapa de produto deste repositório.
 
 O roteiro completo da feature de edição de PDFs está em `PDF_EDITING_DEVELOPMENT_PLAN.md` (v2, 2026-05-08), organizado em **trilhas paralelas** (Trilha 0 + A-J) e **side quests indexadas** (SQ1-SQ5). Use este TODO como índice curto de prioridades reais; use o plano como fonte para decompor trilhas, contratos JSON, ADRs, armadilhas conhecidas e Definition of Done.
 
@@ -26,7 +26,7 @@ O roteiro completo da feature de edição de PDFs está em `PDF_EDITING_DEVELOPM
 - UI: experimentar perfis compactos de toolbar e presets de ações, sem quebrar a personalização nativa do KXMLGUI.
 - I18N: manter `po/okular-fork-local.pot` e as traduções `po/pt/okular.po`, `po/pt_BR/okular.po` e `po/es/okular.po` em dia para strings locais novas.
 - Rebase upstream: usar `UPSTREAM_REBASE.md` para trazer correções do KDE sem apagar a arquitetura dos helpers Python.
-- Documentação visual: acrescentar capturas antes/depois em `screenshots/` quando houver progresso visual real do modo de edição. Atualizar dashboard de progresso no plano principal a cada item movido para "concluído".
+- Publicação interna: acrescentar capturas antes/depois em `screenshots/` quando houver progresso visual real do modo de edição. Atualizar dashboard de progresso no plano principal a cada item movido para "concluído".
 
 ## Fora de escopo
 

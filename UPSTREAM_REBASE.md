@@ -1,9 +1,9 @@
 # Procedimento de rebase contra upstream KDE
 
-Este fork deve acompanhar o Okular/KDE com disciplina. O objetivo deste procedimento e separar claramente:
+Este fork e privado e deve acompanhar o Okular/KDE com disciplina. O objetivo deste procedimento e separar claramente:
 
 - o upstream limpo do KDE;
-- a branch principal deste fork;
+- a branch privada de Ricardo;
 - a lista de patches locais que tornam este fork diferente de Okular oficial.
 
 Nunca faca push para `upstream`.
@@ -20,7 +20,7 @@ git remote -v
 Esperado:
 
 ```text
-origin    https://github.com/ricardokraft11/okular-enhanced.git
+origin    git@github.com:ricardokraft11/okular.git
 upstream  https://invent.kde.org/graphics/okular.git
 ```
 

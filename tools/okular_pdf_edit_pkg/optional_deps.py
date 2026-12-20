@@ -1,6 +1,6 @@
 """Optional runtime dependencies, lazily resolved.
 
-The helper supports three optional libraries: `fontTools`, `fitz` (PyMuPDF),
+The helper supports three optional libraries: `fontTools`, `pymupdf` (PyMuPDF),
 and `ocrmypdf`. Importing each takes hundreds of ms (PyMuPDF in particular
 pulls a large native library), so we resolve them on first attribute access
 via PEP 562 `__getattr__`. The result is cached on the module so subsequent
@@ -45,7 +45,10 @@ def __getattr__(name):
     if name == "TTFont":
         return _resolve("TTFont", "fontTools.ttLib.TTFont")
     if name == "pymupdf":
-        return _resolve("pymupdf", "fitz")
+        value = _resolve("pymupdf", "pymupdf")
+        if value is None:
+            value = _resolve("pymupdf", "fitz")  # Compatibility with older PyMuPDF.
+        return value
     if name == "ocrmypdf":
         return _resolve("ocrmypdf", "ocrmypdf")
     raise AttributeError(f"module {_module.__name__!r} has no attribute {name!r}")

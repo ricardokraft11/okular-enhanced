@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!DOCTYPE gui SYSTEM "kpartgui.dtd">
-<gui name="okular_part" version="74">
+<gui name="okular_part" version="75">
 <MenuBar>
   <Menu name="file"><text>&amp;File</text>
     <Action name="get_new_stuff" group="file_open"/>
@@ -165,6 +165,8 @@
   <Action name="pdf_edit_whiteout"/>
   <Action name="pdf_edit_redaction"/>
   <Action name="pdf_edit_image"/>
+  <Action name="pdf_edit_crop_image"/>
+  <Action name="pdf_edit_rotate_image"/>
   <Separator/>
   <Action name="pdf_edit_edit_text"/>
   <Action name="pdf_edit_font"/>

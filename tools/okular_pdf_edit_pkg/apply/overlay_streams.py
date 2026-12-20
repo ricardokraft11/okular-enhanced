@@ -5,6 +5,7 @@ from pathlib import Path
 import pikepdf
 from PIL import Image
 from ..constants import ELLIPSE_KAPPA
+from .images import image_matrix
 from ..fonts.overlay_fonts import ensure_font_resource
 from ..fonts.unicode_cmap import used_codepoints
 from ..util.coords import normalized_point_to_pdf, normalized_rect_to_pdf
@@ -62,6 +63,8 @@ def text_stream(pdf, page, operation, state_name, font_counter):
     lines = clip_text_lines_to_visual_rect(wrap_text_to_visual_rect(text, page, operation, font_size, measure_text), page, operation, font_size, line_height)
     matrix = visual_text_matrix(page, operation, font_size)
     stream = ["q\n", state_name, color_operator(operation.get("color"), "#000000", stroking=False)]
+    clip = normalized_rect_to_pdf(page, rect, operation)
+    stream.append(" ".join(format_number(v) for v in clip) + " re W n\n")
     stream.append("BT\n")
     stream.append(f"{font_name} {format_number(font_size)} Tf\n")
     stream.append(" ".join(format_number(value) for value in matrix) + " Tm\n")
@@ -155,7 +158,9 @@ def image_stream(pdf, page, operation, state_name, image_counter):
     if not image_path.is_file():
         raise FileNotFoundError(str(image_path))
     left, bottom, width, height = normalized_rect_to_pdf(page, operation["rect"], operation)
-    image = Image.open(image_path).convert("RGB")
+    with Image.open(image_path) as source:
+        rgba = source.convert("RGBA")
+    image = rgba.convert("RGB")
     raw = image.tobytes()
     xobject = pdf.make_stream(raw)
     xobject["/Type"] = pikepdf.Name("/XObject")
@@ -164,16 +169,35 @@ def image_stream(pdf, page, operation, state_name, image_counter):
     xobject["/Height"] = image.height
     xobject["/ColorSpace"] = pikepdf.Name("/DeviceRGB")
     xobject["/BitsPerComponent"] = 8
+    alpha = rgba.getchannel("A")
+    if alpha.getextrema() != (255, 255):
+        mask = pdf.make_stream(alpha.tobytes())
+        mask["/Type"] = pikepdf.Name("/XObject")
+        mask["/Subtype"] = pikepdf.Name("/Image")
+        mask["/Width"] = image.width
+        mask["/Height"] = image.height
+        mask["/ColorSpace"] = pikepdf.Name("/DeviceGray")
+        mask["/BitsPerComponent"] = 8
+        xobject["/SMask"] = mask
     resources = ensure_page_resources(page)
     xobjects = ensure_dictionary(resources, "/XObject")
     name = pikepdf.Name(f"/ImEdit{image_counter}")
+    while name in xobjects:
+        image_counter += 1
+        name = pikepdf.Name(f"/ImEdit{image_counter}")
     xobjects[name] = xobject
+    matrix = " ".join(format_number(v) for v in image_matrix(page, operation))
+    bbox = " ".join(format_number(v) for v in (left, bottom, width, height))
+    # Keep opacity outside the recognized wrapper so replacing it preserves gs.
     stream = (
         "q\n"
         f"{state_name}"
-        f"{format_number(width)} 0 0 {format_number(height)} {format_number(left)} {format_number(bottom)} cm\n"
+        f"/OkularImageEdit << /BBox [{bbox}] >> BDC\n"
+        "q\n1 0 0 1 0 0 cm\n"
+        f"{bbox} re W n\n"
+        f"{matrix} cm\n"
         f"{name} Do\n"
-        "Q\n"
+        "Q\nEMC\nQ\n"
     )
     return stream.encode("ascii")
 

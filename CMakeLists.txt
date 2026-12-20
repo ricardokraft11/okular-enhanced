@@ -557,6 +557,7 @@ if(BUILD_DESKTOP)
     part/pagesizelabel.cpp
     part/pdfeditcontroller.cpp
     part/pdfeditmodel.cpp
+    part/pdftextformatpanel.cpp
     part/pdfocrdialog.cpp
     part/pageviewannotator.cpp
     part/pageviewmouseannotation.cpp

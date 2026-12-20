@@ -36,7 +36,8 @@ def inspect_page(pdf_path, page_number, ocr_fallback=False, refine_with_pymupdf=
         state_stack = []
         path = []
 
-        for index, instruction in enumerate(pikepdf.parse_content_stream(page)):
+        instructions = list(pikepdf.parse_content_stream(page))
+        for index, instruction in enumerate(instructions):
             operator = str(instruction.operator)
             operands = instruction.operands
 
@@ -47,6 +48,12 @@ def inspect_page(pdf_path, page_number, ocr_fallback=False, refine_with_pymupdf=
                     state = state_stack.pop()
                 else:
                     warn_once(warnings, seen_warnings, "graphics-stack-underflow", f"graphics state stack underflow at operation {index}")
+            elif operator == "BDC" and len(operands) == 2 and str(operands[0]) == "/OkularImageEdit":
+                state["imageEditBBox"] = list(operands[1].get("/BBox", []))
+            elif operator == "EMC":
+                state["imageEditBBox"] = None
+            elif operator in {"W", "W*"} or (operator == "Tr" and operands and int(operands[0]) >= 4):
+                state["imageClipActive"] = True
             elif operator == "cm" and len(operands) == 6:
                 state["ctm"] = matrix_multiply(state["ctm"], tuple(float(value) for value in operands))
             elif operator == "w" and len(operands) == 1:
@@ -129,6 +136,7 @@ def inspect_page(pdf_path, page_number, ocr_fallback=False, refine_with_pymupdf=
             elif operator in {"v", "y", "h", "W", "W*", "sh", "BI", "ID", "EI"}:
                 warn_once(warnings, seen_warnings, f"operator:{operator}", f"unsupported content operator {operator!r} at operation {index}")
 
+        objects = [obj for obj in objects if obj.get("type") != "text" or str(obj.get("text", "")).strip()]
         objects = group_inspected_text_objects(page, objects)
         if refine_with_pymupdf:
             objects = refine_groups_with_pymupdf(pdf_path, page_number, objects, warnings, seen_warnings)
@@ -136,6 +144,21 @@ def inspect_page(pdf_path, page_number, ocr_fallback=False, refine_with_pymupdf=
         objects = group_inspected_text_blocks(page, objects)
         for obj in objects:
             obj["page"] = page_number
+
+        for obj in objects:
+            if obj.get("type") != "text" or not obj.get("editableText") or obj.get("groupedText"):
+                continue
+            target = int(obj.get("streamOperationIndex", obj.get("sourceOperationIndex", -1)))
+            if target < 0 or target >= len(instructions):
+                continue
+            start, end = target, target
+            while start > 0 and str(instructions[start].operator) not in {"BT", "ET"}:
+                start -= 1
+            while end < len(instructions)-1 and str(instructions[end].operator) not in {"BT", "ET"}:
+                end += 1
+            if str(instructions[start].operator) == "BT" and str(instructions[end].operator) == "ET":
+                shows = sum(str(i.operator) in {"Tj", "TJ", "'", '\"'} for i in instructions[start:end+1])
+                obj["replaceTextStyleNatively"] = shows == 1
 
         ocr_pdf_path = None
         if ocr_fallback and page_has_only_images(objects):

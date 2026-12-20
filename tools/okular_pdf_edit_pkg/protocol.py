@@ -3,13 +3,14 @@
 from pathlib import Path
 
 
-HELPER_VERSION = "0.7.0-track0"
+HELPER_VERSION = "0.9.1-text-selection"
 CURRENT_PROTOCOL_VERSION = 1
 SUPPORTED_PROTOCOL_VERSIONS = [1]
 
 SUPPORTED_OPERATION_TYPES = {
     "deleteoriginalobject",
     "editoriginalshape",
+    "editoriginalimage",
     "editoriginaltext",
     "editoriginaltextrebake",
     "freehand",
@@ -50,7 +51,7 @@ def operation_fallback_kind(operation):
         return "visual"
     if op_type == "editoriginaltextrebake":
         return "rebake"
-    if op_type in {"editoriginaltext", "editoriginalshape", "deleteoriginalobject"}:
+    if op_type in {"editoriginaltext", "editoriginalshape", "editoriginalimage", "deleteoriginalobject"}:
         return "native"
     return "overlay"
 

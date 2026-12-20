@@ -49,6 +49,8 @@ public:
     QString shape = QStringLiteral("rectangle");
     QString text;
     QString imagePath;
+    QRectF imageCrop = QRectF(0, 0, 1, 1);
+    bool imageEdited = false;
     QString fontFamily = QStringLiteral("Helvetica");
     QString fontStyleName;
     int fontWeight = 400;
@@ -70,6 +72,7 @@ public:
     QString originalText;
     bool editableImportedText = false;
     bool textEdited = false;
+    bool textStyleEdited = false;
     bool editableImportedShape = false;
     bool shapeEdited = false;
     bool geometryEdited = false;
@@ -102,6 +105,9 @@ public:
     bool canDelete() const;
     bool canResize() const;
     bool canEditText() const;
+    bool canTransformImage() const;
+    bool hasPendingImportedImageEdit() const;
+    QImage transformedImagePreview() const;
     bool hasPendingImportedDeletion() const;
     bool hasPendingImportedTextEdit() const;
     bool hasPendingImportedTextRebake() const;
@@ -152,6 +158,8 @@ public:
     bool importObjectsFromInspection(const QJsonObject &inspection);
     bool removeSelected();
     bool replaceSelectedImage(const QString &imagePath);
+    bool cropSelectedImage(const QRectF &visualCrop);
+    bool rotateSelectedImage(int degrees, const QSizeF &pageSize);
     bool duplicateSelected();
     bool removeItem(int id);
     bool moveSelectedBy(const QPointF &delta);
@@ -174,6 +182,7 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     void markClean();
+    bool commitAppliedOperations();
     bool clearEditableOverlays();
     bool clearPendingOperations();
     void beginBatchChange();

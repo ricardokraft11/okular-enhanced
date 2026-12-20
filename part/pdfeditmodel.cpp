@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QJsonArray>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
@@ -329,12 +330,13 @@ bool PdfEditItem::canEditText() const
 
 bool PdfEditItem::hasPendingImportedTextEdit() const
 {
-    return isEditableImportedText() && !importedTextBoxWasResized(*this) && !removed && (textEdited || geometryEdited) && sourceOperationIndex >= 0;
+    return isEditableImportedText() && !textStyleEdited && !importedTextBoxWasResized(*this) && !removed && (textEdited || geometryEdited) && sourceOperationIndex >= 0;
 }
 
 bool PdfEditItem::hasPendingImportedTextRebake() const
 {
-    return isImported() && type == Type::TextBox && !isEditableImportedText() && textRebakeAvailable && embeddedFontPolicy != QLatin1String("no_subset") && embeddedFontPolicy != QLatin1String("restricted") && !fontIsCidfont && !removed && (textEdited || geometryEdited) && sourceOperationIndex >= 0;
+    return isImported() && type == Type::TextBox && !textStyleEdited && !isEditableImportedText() && textRebakeAvailable && embeddedFontPolicy != QLatin1String("no_subset") && embeddedFontPolicy != QLatin1String("restricted") &&
+        !fontIsCidfont && !removed && (textEdited || geometryEdited) && sourceOperationIndex >= 0;
 }
 
 bool PdfEditItem::hasPendingImportedVisualTextEdit() const
@@ -394,6 +396,31 @@ bool PdfEditItem::contains(int pageNumber, const QPointF &normalizedPoint) const
     return !removed && page == pageNumber && normalizedRect().adjusted(-0.006, -0.006, 0.006, 0.006).contains(normalizedPoint);
 }
 
+bool PdfEditItem::canTransformImage() const
+{
+    return !removed && type == Type::Image && (isEditableOverlay() || originalObject.value(QStringLiteral("imageTransformable")).toBool(false));
+}
+
+bool PdfEditItem::hasPendingImportedImageEdit() const
+{
+    return isImported() && canTransformImage() && imageEdited;
+}
+
+QImage PdfEditItem::transformedImagePreview() const
+{
+    QImage source = isImported() ? previewImage : QImage(imagePath);
+    if (source.isNull()) {
+        return source;
+    }
+    // Round both crop boundaries identically to avoid cumulative pixel drift.
+    const int left = qRound(imageCrop.left() * source.width());
+    const int top = qRound(imageCrop.top() * source.height());
+    const int right = qRound(imageCrop.right() * source.width());
+    const int bottom = qRound(imageCrop.bottom() * source.height());
+    source = source.copy(QRect(left, top, qMax(1, right - left), qMax(1, bottom - top)));
+    return source.transformed(QTransform().rotate(rotation));
+}
+
 QJsonObject PdfEditItem::toOperation() const
 {
     QJsonObject object;
@@ -434,6 +461,7 @@ QJsonObject PdfEditItem::toOperation() const
         break;
     case Type::Image:
         object.insert(QStringLiteral("path"), imagePath);
+        object.insert(QStringLiteral("imageCrop"), rectToJson(imageCrop));
         break;
     case Type::Freehand: {
         QJsonArray pointArray;
@@ -635,6 +663,9 @@ PdfEditItem PdfEditItem::fromOperation(const QJsonObject &operation)
         break;
     case Type::Image:
         item.imagePath = operation.value(QStringLiteral("path")).toString();
+        if (operation.contains(QStringLiteral("imageCrop"))) {
+            item.imageCrop = rectFromJson(operation.value(QStringLiteral("imageCrop")).toArray());
+        }
         break;
     case Type::Freehand:
         item.points = pointsFromJson(operation.value(QStringLiteral("points")).toArray());
@@ -789,7 +820,7 @@ bool PdfEditModel::hasPendingImportedTextEdits() const
 bool PdfEditModel::hasPendingImportedShapeEdits() const
 {
     return std::any_of(m_items.cbegin(), m_items.cend(), [](const PdfEditItem &item) {
-        return item.hasPendingImportedShapeEdit() || (item.type != PdfEditItem::Type::TextBox && (item.hasPendingImportedDeletion() || item.hasPendingImportedVisualMove()));
+        return item.hasPendingImportedImageEdit() || item.hasPendingImportedShapeEdit() || (item.type != PdfEditItem::Type::TextBox && (item.hasPendingImportedDeletion() || item.hasPendingImportedVisualMove()));
     });
 }
 
@@ -816,9 +847,9 @@ QList<int> PdfEditModel::pagesWithPendingImportedEdits() const
 {
     QList<int> pages;
     for (const PdfEditItem &item : m_items) {
-        if ((item.hasPendingImportedTextEdit() || item.hasPendingImportedTextRebake() || item.hasPendingImportedVisualTextEdit() || item.hasPendingImportedShapeEdit() || item.hasPendingImportedDeletion()
-             || item.hasPendingImportedNativeMove() || item.hasPendingImportedVisualMove())
-            && !pages.contains(item.page)) {
+        if ((item.hasPendingImportedTextEdit() || item.hasPendingImportedTextRebake() || item.hasPendingImportedVisualTextEdit() || item.hasPendingImportedShapeEdit() || item.hasPendingImportedDeletion() ||
+             item.hasPendingImportedNativeMove() || item.hasPendingImportedImageEdit() || item.hasPendingImportedVisualMove()) &&
+            !pages.contains(item.page)) {
             pages.append(item.page);
         }
     }
@@ -1028,6 +1059,60 @@ bool PdfEditModel::removeSelected()
         }
     }
     clearSelection();
+    return true;
+}
+
+bool PdfEditModel::cropSelectedImage(const QRectF &visualCrop)
+{
+    const PdfEditItem *item = selectedItem();
+    if (!item || !item->canTransformImage() || selectedIds().size() != 1 || !visualCrop.isValid() || !QRectF(0, 0, 1, 1).contains(visualCrop) || visualCrop == QRectF(0, 0, 1, 1)) {
+        return false;
+    }
+    const int rotation = static_cast<int>(item->rotation) % 360;
+    auto inverseRotate = [rotation](QPointF p) {
+        if (rotation == 90)
+            return QPointF(p.y(), 1 - p.x());
+        if (rotation == 180)
+            return QPointF(1 - p.x(), 1 - p.y());
+        if (rotation == 270)
+            return QPointF(1 - p.y(), p.x());
+        return p;
+    };
+    const QRectF crop = QRectF(inverseRotate(visualCrop.topLeft()), inverseRotate(visualCrop.bottomRight())).normalized();
+    const QRectF oldCrop = item->imageCrop;
+    const QRectF oldRect = item->normalizedRect();
+    recordChange();
+    PdfEditItem *changed = selectedItem();
+    changed->imageCrop = QRectF(oldCrop.x() + crop.x() * oldCrop.width(), oldCrop.y() + crop.y() * oldCrop.height(), crop.width() * oldCrop.width(), crop.height() * oldCrop.height());
+    changed->rect = QRectF(oldRect.x() + visualCrop.x() * oldRect.width(), oldRect.y() + visualCrop.y() * oldRect.height(), visualCrop.width() * oldRect.width(), visualCrop.height() * oldRect.height());
+    changed->imageEdited = true;
+    changed->geometryEdited = true;
+    return true;
+}
+
+bool PdfEditModel::rotateSelectedImage(int degrees, const QSizeF &pageSize)
+{
+    const PdfEditItem *item = selectedItem();
+    if (!item || !item->canTransformImage() || selectedIds().size() != 1 || degrees % 90 != 0 || degrees % 360 == 0 || pageSize.width() <= 0 || pageSize.height() <= 0) {
+        return false;
+    }
+    QRectF rect = item->normalizedRect();
+    if (degrees % 180 != 0) {
+        double width = rect.height() * pageSize.height() / pageSize.width();
+        double height = rect.width() * pageSize.width() / pageSize.height();
+        const double scale = qMax(1.0, qMax(width, height));
+        width /= scale;
+        height /= scale;
+        rect = QRectF(rect.center() - QPointF(width / 2, height / 2), QSizeF(width, height));
+        rect.moveLeft(std::clamp(rect.left(), 0.0, 1.0 - width));
+        rect.moveTop(std::clamp(rect.top(), 0.0, 1.0 - height));
+    }
+    recordChange();
+    PdfEditItem *changed = selectedItem();
+    changed->rect = rect;
+    changed->rotation = ((static_cast<int>(changed->rotation) + degrees) % 360 + 360) % 360;
+    changed->imageEdited = true;
+    changed->geometryEdited = true;
     return true;
 }
 
@@ -1286,51 +1371,66 @@ bool PdfEditModel::setItemText(int id, const QString &text)
     PdfEditItem *mutableItem = itemById(id);
     mutableItem->text = text;
     if (mutableItem->isImported()) {
-        mutableItem->textEdited = mutableItem->text != mutableItem->originalText;
+        mutableItem->textEdited = mutableItem->text != mutableItem->originalText || mutableItem->textStyleEdited;
     }
     return true;
 }
 
 bool PdfEditModel::setSelectedFont(const QString &fontFamily, const QString &fontStyleName, int fontWeight, bool italic, bool underline, bool strikeOut, double fontSize)
 {
-    const PdfEditItem *selected = selectedItem();
-    if (!selected || !selected->canEditText() || selected->type != PdfEditItem::Type::TextBox || fontFamily.trimmed().isEmpty() || fontSize <= 0.0) {
+    if (fontFamily.trimmed().isEmpty() || !std::isfinite(fontSize) || fontSize <= 0)
         return false;
+    const int weight = normalizePdfEditFontWeight(fontWeight);
+    QList<int> changedIds;
+    for (int id : selectedIds()) {
+        const PdfEditItem *item = itemById(id);
+        if (item && item->canEditText() && item->type == PdfEditItem::Type::TextBox &&
+            (item->fontFamily != fontFamily || item->fontStyleName != fontStyleName || item->fontWeight != weight || item->fontItalic != italic || item->fontUnderline != underline || item->fontStrikeOut != strikeOut ||
+             !fuzzyDoubleEquals(item->fontSize, fontSize)))
+            changedIds.append(id);
     }
-
+    if (changedIds.isEmpty())
+        return false;
     recordChange();
-    PdfEditItem *mutableSelected = itemById(m_selectedId);
-    mutableSelected->fontFamily = fontFamily;
-    mutableSelected->fontStyleName = fontStyleName;
-    mutableSelected->fontWeight = normalizePdfEditFontWeight(fontWeight);
-    mutableSelected->fontItalic = italic;
-    mutableSelected->fontUnderline = underline;
-    mutableSelected->fontStrikeOut = strikeOut;
-    mutableSelected->fontSize = fontSize;
-    if (mutableSelected->isImported()) {
-        mutableSelected->textEdited = true;
+    for (int id : changedIds) {
+        PdfEditItem *item = itemById(id);
+        item->fontFamily = fontFamily;
+        item->fontStyleName = fontStyleName;
+        item->fontWeight = weight;
+        item->fontItalic = italic;
+        item->fontUnderline = underline;
+        item->fontStrikeOut = strikeOut;
+        item->fontSize = fontSize;
+        if (item->isImported()) {
+            item->textEdited = true;
+            item->textStyleEdited = true;
+        }
     }
     return true;
 }
 
 bool PdfEditModel::setSelectedStrokeColor(const QColor &color)
 {
-    const QList<int> ids = selectedStyleEditableIds();
-    if (ids.isEmpty() || !color.isValid()) {
+    if (!color.isValid())
         return false;
+    QList<int> changedIds;
+    for (int id : selectedStyleEditableIds()) {
+        const PdfEditItem *item = itemById(id);
+        if (item && item->strokeColor != color)
+            changedIds.append(id);
     }
-
+    if (changedIds.isEmpty())
+        return false;
     recordChange();
-    for (int id : ids) {
-        if (PdfEditItem *item = itemById(id)) {
-            item->strokeColor = color;
-            if (item->isImported() && item->type == PdfEditItem::Type::TextBox && item->canEditText()) {
-                item->textEdited = true;
-            }
-            if (item->isEditableImportedShape()) {
-                item->shapeEdited = importedShapeHasChanges(*item);
-            }
+    for (int id : changedIds) {
+        PdfEditItem *item = itemById(id);
+        item->strokeColor = color;
+        if (item->isImported() && item->type == PdfEditItem::Type::TextBox && item->canEditText()) {
+            item->textEdited = true;
+            item->textStyleEdited = true;
         }
+        if (item->isEditableImportedShape())
+            item->shapeEdited = importedShapeHasChanges(*item);
     }
     return true;
 }
@@ -1550,6 +1650,19 @@ bool PdfEditModel::canRedo() const
     return !m_redoStack.isEmpty();
 }
 
+bool PdfEditModel::commitAppliedOperations()
+{
+    // Native edits invalidate content-stream indexes. Reimport from the saved
+    // PDF and start a new baseline instead of replaying stale indexes against
+    // the first backup on the next save.
+    if (!pagesWithPendingImportedEdits().isEmpty()) {
+        clear();
+        return true;
+    }
+    markClean();
+    return false;
+}
+
 void PdfEditModel::markClean()
 {
     for (int index = m_items.size() - 1; index >= 0; --index) {
@@ -1657,6 +1770,27 @@ bool PdfEditModel::clearPendingOperations()
     }
 
     for (PdfEditItem &item : m_items) {
+        if (item.isImported() && item.textStyleEdited) {
+            const PdfEditItem original = PdfEditItem::fromInspectionObject(item.originalObject);
+            item.fontFamily = original.fontFamily;
+            item.fontStyleName = original.fontStyleName;
+            item.fontWeight = original.fontWeight;
+            item.fontItalic = original.fontItalic;
+            item.fontUnderline = original.fontUnderline;
+            item.fontStrikeOut = original.fontStrikeOut;
+            item.fontSize = original.fontSize;
+            item.strokeColor = original.strokeColor;
+            item.textStyleEdited = false;
+            changed = true;
+        }
+        if (item.isImported() && item.imageEdited) {
+            item.rect = item.originalRect;
+            item.imageCrop = QRectF(0, 0, 1, 1);
+            item.rotation = 0;
+            item.imageEdited = false;
+            item.geometryEdited = false;
+            changed = true;
+        }
         if (item.hasPendingImportedTextEdit() || item.hasPendingImportedTextRebake() || item.hasPendingImportedVisualTextEdit()) {
             item.text = item.originalText;
             item.rect = item.originalRect;
@@ -2044,6 +2178,10 @@ QStringList PdfEditModel::pendingOperationDescriptions() const
             descriptions.append(QStringLiteral("Página %1: converter texto original para overlay — %2").arg(item.page).arg(shortenedForPendingList(item.text)));
             continue;
         }
+        if (item.hasPendingImportedImageEdit()) {
+            descriptions.append(QStringLiteral("Página %1: recortar/girar imagem original").arg(item.page));
+            continue;
+        }
         if (item.hasPendingImportedShapeEdit()) {
             descriptions.append(QStringLiteral("Página %1: editar forma original — %2").arg(item.page).arg(displayShapeName(item.shape)));
             continue;
@@ -2088,8 +2226,15 @@ QJsonObject PdfEditModel::operationsJson() const
         } else if (item.hasPendingImportedTextRebake()) {
             operations.append(item.toOriginalTextRebakeOperation());
         } else if (item.hasPendingImportedVisualTextEdit()) {
-            operations.append(item.toOriginalVisualOperation(QStringLiteral("delete")));
+            operations.append(item.originalObject.value(QStringLiteral("replaceTextStyleNatively")).toBool(false) ? item.toOriginalDeleteOperation() : item.toOriginalVisualOperation(QStringLiteral("delete")));
             operations.append(item.toOperation());
+        } else if (item.hasPendingImportedImageEdit()) {
+            QJsonObject operation = item.toOperation();
+            operation.insert(QStringLiteral("type"), QStringLiteral("editOriginalImage"));
+            operation.insert(QStringLiteral("imageName"), item.imagePath);
+            operation.insert(QStringLiteral("streamOperationIndex"), item.streamOperationIndex >= 0 ? item.streamOperationIndex : item.sourceOperationIndex);
+            operation.insert(QStringLiteral("oldRect"), rectToJson(item.originalRect));
+            operations.append(operation);
         } else if (item.hasPendingImportedShapeEdit()) {
             operations.append(item.toOriginalShapeOperation());
         } else if (item.hasPendingImportedNativeMove()) {

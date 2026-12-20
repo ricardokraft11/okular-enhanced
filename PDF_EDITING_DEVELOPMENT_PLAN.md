@@ -70,7 +70,7 @@ A reorganização deste plano em **trilhas** reflete isso: cada trilha é um eix
 
 ### North Star
 
-**Tornar este fork do Okular o melhor editor de PDF para Linux/KDE em qualidade prática para fluxos de trabalho acadêmicos, técnicos e multilíngues, com paridade funcional substancial com Foxit Editor / Adobe Acrobat Pro nas capacidades centrais (edição de texto, redaction, formulários, OCR, accessibility), valor diferencial em capacidades onde open source/local/scriptável vence (privacidade, AI multi-provedor, integração KDE nativa, OFL fonts, sem telemetria), e qualidade de implementação que respeite o invariante PDF (selecionabilidade, accessibility, file integrity).**
+**Tornar este fork do Okular o melhor editor de PDF para Linux/KDE em qualidade prática para os fluxos de trabalho de Ricardo (acadêmico, técnico, multilíngue), com paridade funcional substancial com Foxit Editor / Adobe Acrobat Pro nas capacidades centrais (edição de texto, redaction, formulários, OCR, accessibility), valor diferencial em capacidades onde open source/local/scriptável vence (privacidade, AI multi-provedor, integração KDE nativa, OFL fonts, sem telemetria), e qualidade de implementação que respeite o invariante PDF (selecionabilidade, accessibility, file integrity).**
 
 Em uma frase: **editor de PDF profissional, local, scriptável, KDE-native, sem trade-off de qualidade comparado aos proprietários.**
 
@@ -403,9 +403,11 @@ UI: novo painel `Editar > Diagnóstico` mostra:
 
 **Objetivo:** edição direta de elementos do PDF (texto, imagens, vetores, shading).
 
-**Estado:** A.1 concluído; A.2.a-A.2.b concluídos (Side Quest 1 Fases A/B); A.3.1 tem entrega visível concluída; fallback visual automático para shapes originais complexos concluído; A.2.c-A.2.d e A.3.2-A.7 propostos.
+**Estado:** A.1 concluído; A.2.a-A.2.b concluídos (Side Quest 1 Fases A/B); A.3.1 tem entrega visível concluída; fallback visual automático para shapes originais complexos concluído; A.3.2 e A.3.4 entregues em 2026-09-12 para overlays e XObjects de imagem suportados; A.2.c-A.2.d e demais itens A.3-A.7 seguem abertos.
 
 #### A.1 Texto e formas simples (CONCLUÍDO)
+
+Incremento 2026-09-13: painel de tipografia funcional com fontes instaladas/variantes, 0,5–512 pt, estilos/cor, foco continuo e ajuste de altura. Estilos de importados persistem por remocao segura + texto incorporado ou fallback visual. Nao conclui spans ricos, metricas unificadas ou reflow (Trilha B).
 
 ✅ Texto Base14 inline edit  
 ✅ Move texto qualquer fonte (via Tm)  
@@ -445,13 +447,13 @@ Helper: extrai imageDict, cria novo XObject, atualiza /Resources/XObject, manté
 ```
 
 ##### A.3.2 Recorte (crop) de imagem
-Recortar a área visível mantendo dimensões físicas via `/BBox` no XObject ou clipping path.
+Entregue em 2026-09-12: seleção visual por arraste, composição de recortes e undo/redo; clipping no helper preserva os pixels originais. O retângulo físico encolhe para a área selecionada, sem esticar. Imagens com clipping externo e imagens dentro de Form XObjects ficam fora deste incremento. Ver `docs/edit-protocol/image-editing.md`.
 
 ##### A.3.3 Ajustes (brightness, contrast, color)
 Aplicar via `/SMask` ou via re-encoding. Para JPEG, decode → numpy → Pillow filter → re-encode. Para outros formatos, similar.
 
 ##### A.3.4 Rotacionar imagem
-CTM com rotação aplicada apenas à invocação `Do` daquele XObject.
+Entregue em 2026-09-12: botão de giro horário em passos de 90°, troca de dimensões físicas com ajuste uniforme aos limites da página, undo/redo, CTM aplicada apenas à invocação `Do` selecionada. XObject, máscaras e codestream JPEG preservados; ciclos salvar/reabrir/editar cobertos.
 
 ##### A.3.5 Substituir por imagem do clipboard (Ctrl+V)
 Direto da clipboard Qt → temp file → `replaceOriginalImage`.
@@ -903,9 +905,9 @@ Tabela viva. Agentes atualizam ao mexer em cada item. Não é exaustiva; é sent
 | A.2.c HarfBuzz + CIDFont | proposto | SQ1 Fase C |
 | A.2.d Cache cross-edit | proposto | SQ1 Fase D |
 | A.3.1 Substituição de imagem | concluído (entrega visível) | UI `Substituir imagem`; delete original + overlay preservando retângulo; XObject nativo puro ainda é refinamento |
-| A.3.2 Crop de imagem | proposto | — |
+| A.3.2 Crop de imagem | concluído no escopo suportado | Recorte visual; clipping sem reamostragem; importados com clipping externo/Form XObjects fora do escopo |
 | A.3.3 Ajustes de imagem | proposto | — |
-| A.3.4 Rotacionar imagem | proposto | — |
+| A.3.4 Rotacionar imagem | concluído no escopo suportado | Passos de 90°, CTM por ocorrência, transparência e undo/redo |
 | A.3.5 Substituir do clipboard | proposto | — |
 | A.3.6 Extrair imagem | proposto | — |
 | A.4.1 Edição de pontos Bézier | proposto | — |
@@ -1170,6 +1172,15 @@ ADRs documentam decisões maiores. Cada ADR é imutável depois de aceito; mudan
 
 **Consequências:** projeto maior; resultado superior; controle total.
 
+
+### ADR-012: Transformações de imagem preservando o XObject (2026-09-12)
+
+- Recorte é clipping, não remoção de pixels. Giro é CTM por ocorrência, não rasterização de página ou substituição pela miniatura de inspeção.
+- `imageCrop` é normalizado na fonte antes de `rotation`; `rect` é a caixa visual final. `/OkularImageEdit` delimita o wrapper reconhecível de clipping/CTM para inspeção e reedição após salvar.
+- Clipping externo arbitrário é recusado; invocações dentro de Form XObjects ainda não são importadas. O helper preserva alpha por `/SMask` nos overlays.
+- Após aplicar mutações em objetos importados, o PDF salvo passa a ser nova base e os objetos são reimportados. A sessão anterior, incluindo overlays, é consolidada; seu undo não atravessa essa fronteira. Isso evita usar índices novos contra o backup antigo e perder alterações já salvas.
+- Validação: referências independentes ReportLab/Pillow, RDT, CSI, texto pesquisável, rotação de página/CropBox, máscaras, JPEG, recursos compartilhados, recusa atômica e testes de sessão C++.
+
 ---
 
 ## Não-objetivos e armadilhas conhecidas
@@ -1279,7 +1290,7 @@ Não promete datas; indica ordens de magnitude para planejamento.
 
 - Trilha 0 itens 0.1 (pacotificação) e 0.2 (RDT) — pré-requisito para tudo.
 - Side Quest 1 Fase A (re-subset preservando glyph-set) — destrava A.2 e B.
-- Trilha A.3.2 (crop de imagem) ou A.3.6 (extrair imagem) — próximos incrementos naturais depois da entrega visível de substituição.
+- Trilha A.3.6 (extrair imagem) ou A.3.5 (imagem do clipboard) — próximos incrementos após recorte/rotação.
 
 ### Médio prazo (3-6 meses)
 

@@ -293,7 +293,8 @@ private:
     void ensurePdfEditTextFormatPanel();
     void syncPdfEditTextFormatPanel();
     void applyPdfEditTextFormatPanelChanges();
-    void choosePdfEditTextFormatPanelColor();
+    void fitSelectedPdfEditTextBox();
+    void updatePdfEditTextOverflow();
     void addPdfEditItemAt(PageViewItem *pageItem, const QPointF &normalizedPoint);
     void startPdfEditInlineTextEdit(int itemId, bool selectAllText = false, bool newItem = false);
     void finishPdfEditInlineTextEdit(bool accept);
@@ -322,6 +323,8 @@ private:
     void convertSelectedImportedPdfEditItemToOverlay();
     void deleteSelectedPdfEditItem();
     void replaceSelectedPdfEditImage();
+    void cropSelectedPdfEditImage();
+    void rotateSelectedPdfEditImage();
     void duplicateSelectedPdfEditItem();
     void selectAllPdfEditItems();
     void copySelectedPdfEditItems();

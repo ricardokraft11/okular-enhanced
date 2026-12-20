@@ -11,7 +11,9 @@
 
 #include <KConfigGroup>
 #include <KLineEdit>
+#include <KMessageBox>
 #include <KRecentFilesAction>
+#include <KToolBar>
 
 #if HAVE_DBUS
 #include <QDBusConnection>
@@ -97,6 +99,8 @@ private Q_SLOTS:
     void init();
     void cleanup();
 
+    void testOpenDocumentsInTabsByDefault();
+    void testDocumentTabBar();
     void testShell_data();
     void testShell();
     void testFileRemembersPagePosition_data();
@@ -111,6 +115,7 @@ private Q_SLOTS:
     void testOpenTheSameFileSeveralTimes();
 
 private:
+    KSharedConfigPtr m_messageBoxConfig;
 };
 
 QList<Shell *> getShells()
@@ -150,14 +155,15 @@ void MainShellTest::initTestCase()
     QVERIFY(bus->registerService(ShellUtils::currentProcessDbusName()) == QDBusConnectionInterface::ServiceRegistered);
 #endif
     // Tell the presentationWidget and queryClose to not be annoying
-    KSharedConfigPtr c = KSharedConfig::openConfig(QStringLiteral("mainshelltest.kmessagebox"));
-    KConfigGroup cg = c->group(QStringLiteral("General"));
-    cg.writeEntry("presentationInfo", 4);
-    cg.writeEntry("ShowTabWarning", 4);
+    m_messageBoxConfig = KSharedConfig::openConfig(QStringLiteral("mainshelltest.kmessagebox"));
+    KMessageBox::setDontShowAgainConfig(m_messageBoxConfig.data());
+    KMessageBox::saveDontShowAgainContinue(QStringLiteral("presentationInfo"));
+    KMessageBox::saveDontShowAgainTwoActions(QStringLiteral("ShowTabWarning"), KMessageBox::PrimaryAction);
 }
 
 void MainShellTest::cleanupTestCase()
 {
+    KMessageBox::setDontShowAgainConfig(nullptr);
 }
 
 void MainShellTest::init()
@@ -183,6 +189,77 @@ void MainShellTest::cleanup()
     while ((s = findShell())) {
         delete s;
     }
+}
+
+void MainShellTest::testOpenDocumentsInTabsByDefault()
+{
+    QVERIFY(Okular::Settings::shellOpenFileInTabs());
+
+    Shell *shell = new Shell;
+    QVERIFY(shell->isValid());
+    QVERIFY(shell->openDocument(QUrl::fromLocalFile(QStringLiteral(KDESRCDIR "data/file1.pdf")), QString()));
+    QVERIFY(shell->openDocument(QUrl::fromLocalFile(QStringLiteral(KDESRCDIR "data/tocreload.pdf")), QString()));
+
+    QCOMPARE(getShells().size(), 1);
+    QCOMPARE(shell->m_tabWidget->count(), 2);
+    QCOMPARE(shell->m_tabWidget->tabText(0), QStringLiteral("file1.pdf"));
+    QCOMPARE(shell->m_tabWidget->tabText(1), QStringLiteral("tocreload.pdf"));
+}
+
+void MainShellTest::testDocumentTabBar()
+{
+    Okular::Settings::self()->setShellOpenFileInTabs(true);
+    Shell *shell = new Shell;
+    QVERIFY(shell->isValid());
+    shell->show();
+    QVERIFY(QTest::qWaitForWindowExposed(shell));
+
+    QTabWidget *tabs = shell->m_tabWidget;
+    QVERIFY(!tabs->tabBar()->isVisible()); // The welcome screen has no document tabs.
+
+    const QUrl firstUrl = QUrl::fromLocalFile(QStringLiteral(KDESRCDIR "data/file1.pdf"));
+    const QUrl secondUrl = QUrl::fromLocalFile(QStringLiteral(KDESRCDIR "data/tocreload.pdf"));
+    shell->openUrl(firstUrl);
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(tabs->tabText(0), firstUrl.fileName());
+    QVERIFY(tabs->tabBar()->isVisible());
+
+    KToolBar *annotationToolbar = shell->findChild<KToolBar *>(QStringLiteral("annotationToolBar"));
+    QVERIFY(annotationToolbar);
+    annotationToolbar->show();
+    QCoreApplication::processEvents();
+
+    const int tabBarTop = tabs->tabBar()->mapTo(shell, QPoint()).y();
+    const auto toolbars = shell->findChildren<KToolBar *>();
+    for (KToolBar *toolbar : toolbars) {
+        if (toolbar->isVisible() && !toolbar->isFloating() && shell->toolBarArea(toolbar) == Qt::TopToolBarArea) {
+            QVERIFY(toolbar->mapTo(shell, QPoint(0, toolbar->height())).y() <= tabBarTop);
+        }
+    }
+
+    shell->openUrl(secondUrl);
+    QCOMPARE(tabs->count(), 2);
+    QCOMPARE(tabs->tabText(1), secondUrl.fileName());
+    QCOMPARE(tabs->currentIndex(), 1);
+    QVERIFY(tabs->tabBar()->isVisible());
+
+    // Switching documents preserves their individual Parts and filenames.
+    shell->setActiveTab(0);
+    QCOMPARE(shell->m_tabs[0].part->url(), firstUrl);
+    shell->setActiveTab(1);
+    QCOMPARE(shell->m_tabs[1].part->url(), secondUrl);
+
+    shell->closeTab(1);
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(tabs->tabText(0), firstUrl.fileName());
+    QVERIFY(tabs->tabBar()->isVisible());
+
+    shell->closeTab(0);
+    QVERIFY(!tabs->tabBar()->isVisible());
+    shell->openUrl(secondUrl);
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(tabs->tabText(0), secondUrl.fileName());
+    QVERIFY(tabs->tabBar()->isVisible());
 }
 
 void MainShellTest::testShell_data()

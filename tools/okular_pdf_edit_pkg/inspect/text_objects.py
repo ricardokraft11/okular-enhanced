@@ -85,9 +85,13 @@ def inspect_text_lines_can_form_block(upper, lower):
     upper_height = max(0.001, float(upper_rect[3]) - float(upper_rect[1]))
     lower_height = max(0.001, float(lower_rect[3]) - float(lower_rect[1]))
     visual_gap = float(lower_rect[1]) - float(upper_rect[3])
-    if visual_gap < -max(upper_height, lower_height) * 0.75:
+    if float(lower_rect[1]) <= float(upper_rect[1]) + min(upper_height, lower_height) * 0.4:
         return False
-    max_gap = max(0.025, max(upper_height, lower_height) * 2.25)
+    if visual_gap < -max(upper_height, lower_height) * 0.25:
+        return False
+    upper_line_height = upper_height / max(1, len(str(upper.get("text", "")).splitlines()))
+    lower_line_height = lower_height / max(1, len(str(lower.get("text", "")).splitlines()))
+    max_gap = max(upper_line_height, lower_line_height) * 0.8
     if visual_gap > max_gap:
         return False
     upper_left = float(upper_rect[0])

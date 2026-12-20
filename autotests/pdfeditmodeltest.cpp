@@ -20,6 +20,11 @@ class PdfEditModelTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void appliedImageEditsAdvanceBaselineAndDiscardRestoresOriginal();
+    void imageCropRotationUndoAndClipboard();
+    void importedImageTransformUsesNativeOperation();
+    void importedTextFormattingIsPersistedAndDiscardable();
+    void unchangedFontDoesNotDirtyAndMultiSelectionFormatsTogether();
     void operationsAreSortedAndSerializedForHelper();
     void undoRedoPreserveSelectionAndDirtyState();
     void rectanglesAreClampedBeforeHitTestingAndSerialization();
@@ -39,6 +44,145 @@ private Q_SLOTS:
     void importedImageReplacementSerializesDeletionAndOverlayImage();
     void importedEmbeddedSubsetTextUsesRebakeWhenGlyphSetAllowsIt();
 };
+
+void PdfEditModelTest::appliedImageEditsAdvanceBaselineAndDiscardRestoresOriginal()
+{
+    PdfEditModel model;
+    QJsonObject object {{QStringLiteral("type"), QStringLiteral("image")},
+                        {QStringLiteral("page"), 1},
+                        {QStringLiteral("rect"), QJsonArray {.2, .2, .6, .4}},
+                        {QStringLiteral("sourceOperationIndex"), 3},
+                        {QStringLiteral("imageName"), QStringLiteral("/Im0")},
+                        {QStringLiteral("imageTransformable"), true}};
+    QVERIFY(model.importObjectsFromInspection(QJsonObject {{QStringLiteral("ok"), true}, {QStringLiteral("page"), 1}, {QStringLiteral("objects"), QJsonArray {object}}}));
+    model.selectItem(model.items().first().id);
+    const QRectF originalRect = model.selectedItem()->rect;
+    QVERIFY(model.cropSelectedImage(QRectF(.5, 0, .5, 1)));
+    QVERIFY(model.clearPendingOperations());
+    QCOMPARE(model.selectedItem()->rect, originalRect);
+    QCOMPARE(model.selectedItem()->imageCrop, QRectF(0, 0, 1, 1));
+    QVERIFY(!model.hasPendingOperations());
+    QVERIFY(model.rotateSelectedImage(90, QSizeF(200, 300)));
+    QVERIFY(model.commitAppliedOperations());
+    QVERIFY(model.items().isEmpty());
+    QVERIFY(!model.canUndo());
+    QVERIFY(!model.isDirty());
+    PdfEditItem overlay;
+    overlay.type = PdfEditItem::Type::Image;
+    overlay.rect = originalRect;
+    model.addItem(overlay);
+    QVERIFY(!model.commitAppliedOperations());
+    QCOMPARE(model.items().size(), 1);
+    QVERIFY(!model.isDirty());
+}
+
+void PdfEditModelTest::imageCropRotationUndoAndClipboard()
+{
+    PdfEditModel model;
+    PdfEditItem item;
+    item.type = PdfEditItem::Type::Image;
+    item.rect = QRectF(.2, .2, .4, .2);
+    item.imagePath = QStringLiteral("image.png");
+    model.addItem(item);
+    QVERIFY(model.cropSelectedImage(QRectF(.5, 0, .5, 1)));
+    QCOMPARE(model.selectedItem()->imageCrop, QRectF(.5, 0, .5, 1));
+    QCOMPARE(model.selectedItem()->rect, QRectF(.4, .2, .2, .2));
+    QVERIFY(model.rotateSelectedImage(90, QSizeF(200, 300)));
+    QCOMPARE(model.selectedItem()->rotation, 90.0);
+    QVERIFY(qAbs(model.selectedItem()->rect.width() - .3) < 1e-8);
+    QVERIFY(qAbs(model.selectedItem()->rect.height() - 2.0 / 15) < 1e-8);
+    const auto operation = model.selectedItem()->toOperation();
+    QCOMPARE(PdfEditItem::fromOperation(operation).imageCrop, model.selectedItem()->imageCrop);
+    PdfEditModel pasted;
+    QVERIFY(pasted.pasteItemsFromJson(model.selectedItemsJson(), 2, QPointF(.1, .1)));
+    QCOMPARE(pasted.selectedItem()->imageCrop, model.selectedItem()->imageCrop);
+    QCOMPARE(pasted.selectedItem()->rotation, 90.0);
+    QVERIFY(model.undo());
+    QCOMPARE(model.selectedItem()->rotation, 0.0);
+    QVERIFY(model.undo());
+    QCOMPARE(model.selectedItem()->imageCrop, QRectF(0, 0, 1, 1));
+    QVERIFY(model.redo());
+    QVERIFY(model.redo());
+    QVERIFY(!model.cropSelectedImage(QRectF(-.1, 0, 1, 1)));
+    QVERIFY(!model.rotateSelectedImage(45, QSizeF(200, 300)));
+    // Crop in the current, rotated visual frame, composing with previous crop.
+    QVERIFY(model.cropSelectedImage(QRectF(0, 0, .5, 1)));
+    QCOMPARE(model.selectedItem()->imageCrop, QRectF(.5, .5, .5, .5));
+}
+
+void PdfEditModelTest::importedImageTransformUsesNativeOperation()
+{
+    PdfEditModel model;
+    QJsonObject object {{QStringLiteral("type"), QStringLiteral("image")},
+                        {QStringLiteral("page"), 1},
+                        {QStringLiteral("rect"), QJsonArray {.2, .2, .6, .4}},
+                        {QStringLiteral("sourceOperationIndex"), 3},
+                        {QStringLiteral("streamOperationIndex"), 3},
+                        {QStringLiteral("imageName"), QStringLiteral("/Im0")},
+                        {QStringLiteral("imageTransformable"), true}};
+    QVERIFY(model.importObjectsFromInspection(QJsonObject {{QStringLiteral("ok"), true}, {QStringLiteral("page"), 1}, {QStringLiteral("objects"), QJsonArray {object}}}));
+    model.selectItem(model.items().first().id);
+    QVERIFY(model.rotateSelectedImage(90, QSizeF(200, 300)));
+    QVERIFY(model.hasPendingOperations());
+    QVERIFY(model.pagesWithPendingImportedEdits().contains(1));
+    const auto ops = model.operationsJson().value(QStringLiteral("operations")).toArray();
+    QCOMPARE(ops.size(), 1);
+    QCOMPARE(ops.first().toObject().value(QStringLiteral("type")).toString(), QStringLiteral("editOriginalImage"));
+    QCOMPARE(ops.first().toObject().value(QStringLiteral("imageName")).toString(), QStringLiteral("/Im0"));
+    QVERIFY(model.undo());
+    QVERIFY(!model.hasPendingOperations());
+}
+
+void PdfEditModelTest::importedTextFormattingIsPersistedAndDiscardable()
+{
+    PdfEditModel model;
+    QJsonObject object {{QStringLiteral("type"), QStringLiteral("text")},
+                        {QStringLiteral("page"), 1},
+                        {QStringLiteral("rect"), QJsonArray {.1, .1, .6, .4}},
+                        {QStringLiteral("text"), QStringLiteral("Hello")},
+                        {QStringLiteral("font"), QStringLiteral("Helvetica")},
+                        {QStringLiteral("fontSize"), 12.0},
+                        {QStringLiteral("editableText"), true},
+                        {QStringLiteral("sourceOperationIndex"), 4},
+                        {QStringLiteral("textOperator"), QStringLiteral("Tj")}};
+    QVERIFY(model.importObjectsFromInspection(QJsonObject {{QStringLiteral("ok"), true}, {QStringLiteral("page"), 1}, {QStringLiteral("objects"), QJsonArray {object}}}));
+    model.selectItem(model.items().first().id);
+    QVERIFY(model.setSelectedFont(QStringLiteral("DejaVu Sans"), QStringLiteral("Bold"), 700, false, true, false, 24));
+    QVERIFY(model.setSelectedText(QStringLiteral("Hello world")));
+    const auto operations = model.operationsJson().value(QStringLiteral("operations")).toArray();
+    QCOMPARE(operations.size(), 2);
+    const auto text = operations.last().toObject();
+    QCOMPARE(text.value(QStringLiteral("type")).toString(), QStringLiteral("text"));
+    QCOMPARE(text.value(QStringLiteral("font")).toString(), QStringLiteral("DejaVu Sans"));
+    QCOMPARE(text.value(QStringLiteral("fontSize")).toDouble(), 24.0);
+    QVERIFY(text.value(QStringLiteral("underline")).toBool());
+    QVERIFY(model.clearPendingOperations());
+    QCOMPARE(model.selectedItem()->fontFamily, QStringLiteral("Helvetica"));
+    QCOMPARE(model.selectedItem()->fontSize, 12.0);
+    QCOMPARE(model.selectedItem()->text, QStringLiteral("Hello"));
+    QVERIFY(!model.hasPendingOperations());
+}
+
+void PdfEditModelTest::unchangedFontDoesNotDirtyAndMultiSelectionFormatsTogether()
+{
+    PdfEditModel model;
+    PdfEditItem item;
+    item.type = PdfEditItem::Type::TextBox;
+    item.text = QStringLiteral("Test");
+    item.rect = QRectF(.1, .1, .4, .2);
+    model.addItem(item);
+    model.markClean();
+    QVERIFY(!model.setSelectedFont(item.fontFamily, item.fontStyleName, item.fontWeight, item.fontItalic, item.fontUnderline, item.fontStrikeOut, item.fontSize));
+    QVERIFY(!model.isDirty());
+    model.addItem(item);
+    model.selectAll();
+    QVERIFY(model.setSelectedFont(QStringLiteral("DejaVu Sans"), QStringLiteral("Book"), 400, false, false, false, 36));
+    for (const auto &text : model.items())
+        QCOMPARE(text.fontSize, 36.0);
+    QVERIFY(model.undo());
+    for (const auto &text : model.items())
+        QCOMPARE(text.fontSize, item.fontSize);
+}
 
 void PdfEditModelTest::operationsAreSortedAndSerializedForHelper()
 {

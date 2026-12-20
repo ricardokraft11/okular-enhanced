@@ -22,6 +22,7 @@
 #include "aicontext.h"
 #include "pdfeditcontroller.h"
 #include "pdfeditmodel.h"
+#include "pdftextformatpanel.h"
 
 // qt/kde includes
 #include <QActionGroup>
@@ -288,18 +289,7 @@ void applyPdfEditInlineTextFont(QTextEdit *editor, const PdfEditItem &item, cons
         return;
     }
 
-    const QFont font = pdfEditQtPreviewFont(item, pageItem, widget);
-    editor->setFont(font);
-    if (editor->document()) {
-        editor->document()->setDefaultFont(font);
-        QTextCursor documentCursor(editor->document());
-        documentCursor.select(QTextCursor::Document);
-        QTextCharFormat format;
-        format.setFont(font);
-        format.setForeground(item.strokeColor);
-        documentCursor.mergeCharFormat(format);
-        editor->mergeCurrentCharFormat(format);
-    }
+    pdfEditApplyPlainTextStyle(editor, pdfEditQtPreviewFont(item, pageItem, widget), item.strokeColor);
 }
 
 double pdfEditPreviewFontEmPixels(const QFont &font, double fontSize, double pointToPixelScale)
@@ -1150,6 +1140,8 @@ public:
     QAction *pdfEditApplyAction = nullptr;
     QAction *pdfEditDeleteAction = nullptr;
     QAction *pdfEditReplaceImageAction = nullptr;
+    QAction *pdfEditCropImageAction = nullptr;
+    QAction *pdfEditRotateImageAction = nullptr;
     QAction *pdfEditConvertToOverlayAction = nullptr;
     QAction *pdfEditDuplicateAction = nullptr;
     QAction *pdfEditSelectAllAction = nullptr;
@@ -1211,18 +1203,9 @@ public:
     bool pdfEditDefaultTextFontStrikeOut = false;
     double pdfEditDefaultTextFontSize = 18.0;
     QColor pdfEditDefaultTextColor = QColor(Qt::black);
-    QFrame *pdfEditTextFormatPanel = nullptr;
+    PdfTextFormatPanel *pdfEditTextFormatPanel = nullptr;
     QToolButton *pdfEditTextFormatPanelToggleButton = nullptr;
     bool pdfEditTextFormatPanelCollapsed = false;
-    QFontComboBox *pdfEditTextFormatFamilyCombo = nullptr;
-    QDoubleSpinBox *pdfEditTextFormatSizeSpin = nullptr;
-    QToolButton *pdfEditTextFormatColorButton = nullptr;
-    QToolButton *pdfEditTextFormatBoldButton = nullptr;
-    QToolButton *pdfEditTextFormatItalicButton = nullptr;
-    QToolButton *pdfEditTextFormatUnderlineButton = nullptr;
-    QToolButton *pdfEditTextFormatStrikeButton = nullptr;
-    QList<QWidget *> pdfEditTextFormatPlaceholders;
-    bool pdfEditTextFormatPanelUpdating = false;
     QFrame *pdfEditPendingPanel = nullptr;
     QLabel *pdfEditPendingLabel = nullptr;
     QFrame *pdfEditDiagnosticsPanel = nullptr;
@@ -2793,6 +2776,20 @@ bool PageView::eventFilter(QObject *watched, QEvent *event)
     if (watched == d->pdfEditInlineTextEdit) {
         if (event->type() == QEvent::KeyPress) {
             auto *keyEvent = static_cast<QKeyEvent *>(event);
+            if (keyEvent->modifiers() == Qt::ControlModifier && d->pdfEditTextFormatPanel) {
+                if (keyEvent->key() == Qt::Key_B) {
+                    d->pdfEditTextFormatPanel->toggleBold();
+                    return true;
+                }
+                if (keyEvent->key() == Qt::Key_I) {
+                    d->pdfEditTextFormatPanel->toggleItalic();
+                    return true;
+                }
+                if (keyEvent->key() == Qt::Key_U) {
+                    d->pdfEditTextFormatPanel->toggleUnderline();
+                    return true;
+                }
+            }
             if (keyEvent->key() == Qt::Key_Escape) {
                 finishPdfEditInlineTextEdit(false);
                 return true;
@@ -2802,8 +2799,11 @@ bool PageView::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
         } else if (event->type() == QEvent::FocusOut) {
-            QTimer::singleShot(0, this, [this]() {
-                finishPdfEditInlineTextEdit(true);
+            const QPointer<QTextEdit> editor = d->pdfEditInlineTextEdit;
+            QTimer::singleShot(0, this, [this, editor]() {
+                if (editor && editor == d->pdfEditInlineTextEdit && !pdfEditFocusIsInTextSession(QApplication::focusWidget(), editor, d->pdfEditTextFormatPanel) &&
+                    !pdfEditFocusIsInTextSession(QApplication::activePopupWidget(), editor, d->pdfEditTextFormatPanel) && !pdfEditFocusIsInTextSession(QApplication::activeModalWidget(), editor, d->pdfEditTextFormatPanel))
+                    finishPdfEditInlineTextEdit(true);
             });
         }
     }
@@ -6352,6 +6352,9 @@ void PageView::setupPdfEditActions(KActionCollection *ac)
                                                     i18nc("@action:button compact toolbar label", "Substituir imagem"),
                                                     i18n("Substituir a imagem selecionada por um arquivo de imagem"),
                                                     &PageView::replaceSelectedPdfEditImage);
+    d->pdfEditCropImageAction =
+        addDocumentAction(QStringLiteral("pdf_edit_crop_image"), QStringLiteral("transform-crop"), i18n("Recortar imagem"), i18n("Selecionar a área da imagem que ficará visível"), &PageView::cropSelectedPdfEditImage);
+    d->pdfEditRotateImageAction = addDocumentAction(QStringLiteral("pdf_edit_rotate_image"), QStringLiteral("object-rotate-right"), i18n("Girar imagem"), i18n("Girar a imagem 90° no sentido horário"), &PageView::rotateSelectedPdfEditImage);
     d->pdfEditConvertToOverlayAction = addDocumentAction(QStringLiteral("pdf_edit_convert_to_overlay"),
                                                          QStringLiteral("object-ungroup"),
                                                          i18nc("@action:button compact toolbar label", "Overlay"),
@@ -6685,6 +6688,9 @@ void PageView::updatePdfEditActions()
     if (d->pdfEditReplaceImageAction) {
         d->pdfEditReplaceImageAction->setEnabled(d->pdfEditMode && replaceableImageSelected);
     }
+    const bool transformableImage = canMutateLocalPdf && d->pdfEditMode && selectedItem && selectedItem->canTransformImage() && d->pdfEditModel.selectedIds().size() == 1;
+    d->pdfEditCropImageAction->setEnabled(transformableImage);
+    d->pdfEditRotateImageAction->setEnabled(transformableImage);
     if (d->pdfEditConvertToOverlayAction) {
         d->pdfEditConvertToOverlayAction->setEnabled(d->pdfEditMode && selectedItem && selectedItem->isImported() && selectedItem->canDelete());
     }
@@ -7196,7 +7202,7 @@ void paintPdfEditImportedPreview(QPainter *p, const PdfEditItem &item, const QRe
     }
     p->save();
     p->setRenderHint(QPainter::SmoothPixmapTransform, true);
-    p->drawImage(overlayRect, item.previewImage);
+    p->drawImage(overlayRect, item.type == PdfEditItem::Type::Image ? item.transformedImagePreview() : item.previewImage);
     p->restore();
 }
 
@@ -7318,7 +7324,7 @@ void paintPdfEditItem(QPainter *p, const PageViewItem *pageItem, const PdfEditIt
         }
         break;
     case PdfEditItem::Type::Image: {
-        const QImage image(item.imagePath);
+        const QImage image = item.transformedImagePreview();
         if (!image.isNull()) {
             p->drawImage(overlayRect, image);
         } else {
@@ -7475,307 +7481,65 @@ void PageView::drawPdfEditOverlays(QPainter *p, const QRect &contentsRect)
 
 void PageView::ensurePdfEditTextFormatPanel()
 {
-    if (d->pdfEditTextFormatPanel) {
+    if (d->pdfEditTextFormatPanel)
         return;
-    }
-    d->pdfEditTextFormatPlaceholders.clear();
-
-    auto *panel = new QFrame(viewport());
-    panel->setObjectName(QStringLiteral("pdfEditTextFormatPanel"));
-    panel->setFrameShape(QFrame::StyledPanel);
-    panel->setAutoFillBackground(true);
-    panel->setStyleSheet(QStringLiteral("QFrame#pdfEditTextFormatPanel { background: palette(window); border-left: 1px solid palette(mid); border-top: 0; border-right: 0; border-bottom: 0; border-radius: 0; }"
-                                        "QFrame#pdfEditTextFormatPanel QToolButton { padding: 3px; }"));
-
-    auto *toggleButton = new QToolButton(viewport());
-    toggleButton->setObjectName(QStringLiteral("pdfEditTextFormatPanelToggleButton"));
-    toggleButton->setAutoRaise(true);
-    toggleButton->setText(QStringLiteral("›"));
-    toggleButton->setToolTip(i18n("Ocultar painel de formatação"));
-    toggleButton->setFixedSize(QSize(22, 58));
-    toggleButton->setStyleSheet(QStringLiteral("QToolButton#pdfEditTextFormatPanelToggleButton { background: palette(window); border: 1px solid palette(mid); border-right: 0; border-top-left-radius: 4px; border-bottom-left-radius: 4px; font-weight: bold; }"));
-    connect(toggleButton, &QToolButton::clicked, this, [this] {
+    auto *panel = new PdfTextFormatPanel(viewport());
+    auto *toggle = new QToolButton(viewport());
+    toggle->setObjectName(QStringLiteral("pdfEditTextFormatPanelToggleButton"));
+    toggle->setFixedSize(22, 58);
+    toggle->setFocusPolicy(Qt::NoFocus);
+    connect(toggle, &QToolButton::clicked, this, [this] {
         d->pdfEditTextFormatPanelCollapsed = !d->pdfEditTextFormatPanelCollapsed;
         updatePdfEditFloatingWidgets();
         viewport()->update();
     });
-
-    auto *outer = new QVBoxLayout(panel);
-    outer->setContentsMargins(10, 10, 10, 10);
-    outer->setSpacing(8);
-
-    auto *headerRow = new QHBoxLayout;
-    headerRow->setContentsMargins(0, 0, 0, 0);
-    headerRow->setSpacing(6);
-    auto *sectionTitle = new QLabel(i18nc("@title:group", "Estilo do texto"), panel);
-    {
-        QFont f = sectionTitle->font();
-        f.setBold(true);
-        sectionTitle->setFont(f);
-    }
-    headerRow->addWidget(sectionTitle);
-    headerRow->addStretch(1);
-    outer->addLayout(headerRow);
-
-    const QString placeholderTip = i18n("Em breve neste fork — ainda não suportado.");
-    auto markPlaceholder = [this, &placeholderTip](QWidget *w) {
-        w->setEnabled(false);
-        const QString existing = w->toolTip();
-        w->setToolTip(existing.isEmpty() ? placeholderTip : existing + QLatin1Char('\n') + placeholderTip);
-        d->pdfEditTextFormatPlaceholders.append(w);
-    };
-
-    auto makeIconButton = [panel](const QString &iconName, const QString &fallbackText, const QString &tooltip, bool checkable) {
-        auto *btn = new QToolButton(panel);
-        const QIcon icon = QIcon::fromTheme(iconName);
-        if (!icon.isNull()) {
-            btn->setIcon(icon);
-            btn->setIconSize(QSize(16, 16));
-            btn->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        } else if (!fallbackText.isEmpty()) {
-            btn->setText(fallbackText);
-        }
-        btn->setCheckable(checkable);
-        btn->setToolTip(tooltip);
-        btn->setMinimumSize(QSize(30, 28));
-        btn->setAutoRaise(true);
-        return btn;
-    };
-
-    auto makeStyleToggle = [panel](const QString &text, const QString &tooltip) {
-        auto *btn = new QToolButton(panel);
-        btn->setText(text);
-        btn->setCheckable(true);
-        btn->setToolTip(tooltip);
-        btn->setMinimumSize(QSize(32, 28));
-        btn->setAutoRaise(true);
-        return btn;
-    };
-
-    auto makePlaceholderSpin = [panel, &markPlaceholder](const QString &tooltip) {
-        auto *spin = new QDoubleSpinBox(panel);
-        spin->setRange(0.0, 100.0);
-        spin->setDecimals(2);
-        spin->setSingleStep(0.5);
-        spin->setValue(0.0);
-        spin->setToolTip(tooltip);
-        markPlaceholder(spin);
-        return spin;
-    };
-
-    auto makeIconLabel = [panel](const QString &iconName, const QString &fallback, const QString &tooltip) {
-        auto *lbl = new QLabel(panel);
-        const QIcon icon = QIcon::fromTheme(iconName);
-        if (!icon.isNull()) {
-            lbl->setPixmap(icon.pixmap(16, 16));
-        } else {
-            lbl->setText(fallback);
-        }
-        lbl->setToolTip(tooltip);
-        lbl->setFixedWidth(20);
-        return lbl;
-    };
-
-    // Linha 1: combo de fonte ocupando largura cheia.
-    d->pdfEditTextFormatFamilyCombo = new QFontComboBox(panel);
-    d->pdfEditTextFormatFamilyCombo->setToolTip(i18n("Fonte da caixa de texto"));
-    outer->addWidget(d->pdfEditTextFormatFamilyCombo);
-
-    // Linha 2: tamanho da fonte + cor do texto.
-    auto *sizeRow = new QHBoxLayout;
-    sizeRow->setSpacing(6);
-    d->pdfEditTextFormatSizeSpin = new QDoubleSpinBox(panel);
-    d->pdfEditTextFormatSizeSpin->setRange(4.0, 240.0);
-    d->pdfEditTextFormatSizeSpin->setDecimals(1);
-    d->pdfEditTextFormatSizeSpin->setSingleStep(1.0);
-    d->pdfEditTextFormatSizeSpin->setSuffix(i18n(" pt"));
-    d->pdfEditTextFormatSizeSpin->setToolTip(i18n("Tamanho da fonte"));
-    sizeRow->addWidget(d->pdfEditTextFormatSizeSpin, 2);
-
-    d->pdfEditTextFormatColorButton = new QToolButton(panel);
-    d->pdfEditTextFormatColorButton->setToolTip(i18n("Cor do texto"));
-    d->pdfEditTextFormatColorButton->setAutoRaise(true);
-    d->pdfEditTextFormatColorButton->setFixedSize(QSize(34, 28));
-    sizeRow->addWidget(d->pdfEditTextFormatColorButton, 0);
-    outer->addLayout(sizeRow);
-
-    // Linha 3: B I U S Tˢ Tₛ.
-    auto *styleRow = new QHBoxLayout;
-    styleRow->setSpacing(3);
-    d->pdfEditTextFormatBoldButton = makeStyleToggle(i18nc("@action:button bold", "B"), i18n("Negrito"));
-    { QFont f = d->pdfEditTextFormatBoldButton->font(); f.setBold(true); d->pdfEditTextFormatBoldButton->setFont(f); }
-    styleRow->addWidget(d->pdfEditTextFormatBoldButton);
-
-    d->pdfEditTextFormatItalicButton = makeStyleToggle(i18nc("@action:button italic", "I"), i18n("Itálico"));
-    { QFont f = d->pdfEditTextFormatItalicButton->font(); f.setItalic(true); d->pdfEditTextFormatItalicButton->setFont(f); }
-    styleRow->addWidget(d->pdfEditTextFormatItalicButton);
-
-    d->pdfEditTextFormatUnderlineButton = makeStyleToggle(i18nc("@action:button underline", "U"), i18n("Sublinhado"));
-    { QFont f = d->pdfEditTextFormatUnderlineButton->font(); f.setUnderline(true); d->pdfEditTextFormatUnderlineButton->setFont(f); }
-    styleRow->addWidget(d->pdfEditTextFormatUnderlineButton);
-
-    d->pdfEditTextFormatStrikeButton = makeStyleToggle(i18nc("@action:button strikethrough", "S"), i18n("Tachado"));
-    { QFont f = d->pdfEditTextFormatStrikeButton->font(); f.setStrikeOut(true); d->pdfEditTextFormatStrikeButton->setFont(f); }
-    styleRow->addWidget(d->pdfEditTextFormatStrikeButton);
-
-    auto *superBtn = makeIconButton(QStringLiteral("format-text-superscript"), QStringLiteral("T¹"), i18n("Sobrescrito"), true);
-    markPlaceholder(superBtn);
-    styleRow->addWidget(superBtn);
-
-    auto *subBtn = makeIconButton(QStringLiteral("format-text-subscript"), QStringLiteral("T₁"), i18n("Subscrito"), true);
-    markPlaceholder(subBtn);
-    styleRow->addWidget(subBtn);
-    styleRow->addStretch(1);
-    outer->addLayout(styleRow);
-
-    // Linha 4: alinhamento + recuo.
-    auto *alignRow = new QHBoxLayout;
-    alignRow->setSpacing(3);
-    auto addPlaceholderIconBtn = [&](const QString &iconName, const QString &fallback, const QString &tooltip, bool checkable) {
-        auto *btn = makeIconButton(iconName, fallback, tooltip, checkable);
-        markPlaceholder(btn);
-        return btn;
-    };
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-justify-left"), QStringLiteral("⫷"), i18n("Alinhar à esquerda"), true));
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-justify-center"), QStringLiteral("≡"), i18n("Centralizar"), true));
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-justify-right"), QStringLiteral("⫸"), i18n("Alinhar à direita"), true));
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-justify-fill"), QStringLiteral("☰"), i18n("Justificar"), true));
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-indent-less"), QStringLiteral("⇤"), i18n("Diminuir recuo"), false));
-    alignRow->addWidget(addPlaceholderIconBtn(QStringLiteral("format-indent-more"), QStringLiteral("⇥"), i18n("Aumentar recuo"), false));
-    alignRow->addStretch(1);
-    outer->addLayout(alignRow);
-
-    // Linha 5: listas + espaçamento entre caracteres.
-    auto *listRow = new QHBoxLayout;
-    listRow->setSpacing(3);
-    auto *bulletBtn = makeIconButton(QStringLiteral("format-list-unordered"), QStringLiteral("•"), i18n("Lista com marcadores"), false);
-    markPlaceholder(bulletBtn);
-    listRow->addWidget(bulletBtn);
-
-    auto *numberedBtn = makeIconButton(QStringLiteral("format-list-ordered"), QStringLiteral("1."), i18n("Lista numerada"), false);
-    markPlaceholder(numberedBtn);
-    listRow->addWidget(numberedBtn);
-
-    listRow->addStretch(1);
-
-    auto *letterBtn = makeIconButton(QStringLiteral("format-text-spacing"), QStringLiteral("T↔"), i18n("Espaçamento entre caracteres"), false);
-    markPlaceholder(letterBtn);
-    listRow->addWidget(letterBtn);
-    outer->addLayout(listRow);
-
-    // Linha 6: line spacing + paragraph after spacing.
-    auto *spacingRow = new QHBoxLayout;
-    spacingRow->setSpacing(4);
-    spacingRow->addWidget(makeIconLabel(QStringLiteral("format-line-spacing-double"), QStringLiteral("☰"), i18n("Espaçamento entre linhas")));
-    spacingRow->addWidget(makePlaceholderSpin(i18n("Espaçamento entre linhas")), 1);
-    spacingRow->addSpacing(6);
-    spacingRow->addWidget(makeIconLabel(QStringLiteral("format-line-spacing-triple"), QStringLiteral("⤓"), i18n("Espaçamento após parágrafo")));
-    spacingRow->addWidget(makePlaceholderSpin(i18n("Espaçamento após parágrafo")), 1);
-    outer->addLayout(spacingRow);
-
-    // Linha 7: escala horizontal + espaçamento antes do parágrafo.
-    auto *spacingRow2 = new QHBoxLayout;
-    spacingRow2->setSpacing(4);
-    spacingRow2->addWidget(makeIconLabel(QStringLiteral("format-text-spacing"), QStringLiteral("⇔"), i18n("Escala horizontal")));
-    auto *scaleCombo = new QComboBox(panel);
-    scaleCombo->addItems({QStringLiteral("80%"), QStringLiteral("90%"), QStringLiteral("100%"), QStringLiteral("110%"), QStringLiteral("120%")});
-    scaleCombo->setCurrentText(QStringLiteral("100%"));
-    scaleCombo->setToolTip(i18n("Escala horizontal do texto"));
-    markPlaceholder(scaleCombo);
-    spacingRow2->addWidget(scaleCombo, 1);
-    spacingRow2->addSpacing(6);
-    spacingRow2->addWidget(makeIconLabel(QStringLiteral("format-line-spacing"), QStringLiteral("⤑"), i18n("Espaçamento antes do parágrafo")));
-    spacingRow2->addWidget(makePlaceholderSpin(i18n("Espaçamento antes do parágrafo")), 1);
-    outer->addLayout(spacingRow2);
-
-    // Linha 8: recuo da primeira linha.
-    auto *marginRow = new QHBoxLayout;
-    marginRow->setSpacing(4);
-    marginRow->addWidget(makeIconLabel(QStringLiteral("format-indent-more"), QStringLiteral("⇥"), i18n("Recuo da primeira linha")));
-    marginRow->addWidget(makePlaceholderSpin(i18n("Recuo da primeira linha")), 1);
-    marginRow->addStretch(2);
-    outer->addLayout(marginRow);
-
-    outer->addStretch(1);
-
-    auto connectPanelChange = [this](auto *sender, auto signal) {
-        connect(sender, signal, this, [this] { applyPdfEditTextFormatPanelChanges(); });
-    };
-    connectPanelChange(d->pdfEditTextFormatFamilyCombo, &QFontComboBox::currentFontChanged);
-    connectPanelChange(d->pdfEditTextFormatSizeSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged));
-    connectPanelChange(d->pdfEditTextFormatBoldButton, &QToolButton::toggled);
-    connectPanelChange(d->pdfEditTextFormatItalicButton, &QToolButton::toggled);
-    connectPanelChange(d->pdfEditTextFormatUnderlineButton, &QToolButton::toggled);
-    connectPanelChange(d->pdfEditTextFormatStrikeButton, &QToolButton::toggled);
-    connect(d->pdfEditTextFormatColorButton, &QToolButton::clicked, this, &PageView::choosePdfEditTextFormatPanelColor);
-
+    connect(panel, &PdfTextFormatPanel::formatChanged, this, &PageView::applyPdfEditTextFormatPanelChanges);
+    connect(panel, &PdfTextFormatPanel::fitRequested, this, &PageView::fitSelectedPdfEditTextBox);
     d->pdfEditTextFormatPanel = panel;
-    d->pdfEditTextFormatPanelToggleButton = toggleButton;
+    d->pdfEditTextFormatPanelToggleButton = toggle;
     panel->hide();
-    toggleButton->hide();
+    toggle->hide();
 }
 
 void PageView::syncPdfEditTextFormatPanel()
 {
     ensurePdfEditTextFormatPanel();
     const PdfEditItem *item = d->pdfEditInlineTextItemId ? d->pdfEditModel.itemById(d->pdfEditInlineTextItemId) : d->pdfEditModel.selectedItem();
-    const bool useItem = item && item->canEditText() && item->type == PdfEditItem::Type::TextBox;
-
-    const QString family = useItem ? item->fontFamily : d->pdfEditDefaultTextFontFamily;
-    const int weight = useItem ? item->fontWeight : d->pdfEditDefaultTextFontWeight;
-    const bool italic = useItem ? item->fontItalic : d->pdfEditDefaultTextFontItalic;
-    const bool underline = useItem ? item->fontUnderline : d->pdfEditDefaultTextFontUnderline;
-    const bool strikeOut = useItem ? item->fontStrikeOut : d->pdfEditDefaultTextFontStrikeOut;
-    const double fontSize = useItem ? item->fontSize : d->pdfEditDefaultTextFontSize;
-    const QColor textColor = useItem ? item->strokeColor : d->pdfEditDefaultTextColor;
-
-    d->pdfEditTextFormatPanelUpdating = true;
-    const QSignalBlocker familyBlocker(d->pdfEditTextFormatFamilyCombo);
-    const QSignalBlocker sizeBlocker(d->pdfEditTextFormatSizeSpin);
-    const QSignalBlocker boldBlocker(d->pdfEditTextFormatBoldButton);
-    const QSignalBlocker italicBlocker(d->pdfEditTextFormatItalicButton);
-    const QSignalBlocker underlineBlocker(d->pdfEditTextFormatUnderlineButton);
-    const QSignalBlocker strikeBlocker(d->pdfEditTextFormatStrikeButton);
-    d->pdfEditTextFormatFamilyCombo->setCurrentFont(QFont(family));
-    d->pdfEditTextFormatSizeSpin->setValue(fontSize > 0.0 ? fontSize : 18.0);
-    d->pdfEditTextFormatBoldButton->setChecked(weight >= QFont::Bold);
-    d->pdfEditTextFormatItalicButton->setChecked(italic);
-    d->pdfEditTextFormatUnderlineButton->setChecked(underline);
-    d->pdfEditTextFormatStrikeButton->setChecked(strikeOut);
-    d->pdfEditTextFormatPanelUpdating = false;
-
-    const QString colorCss = textColor.isValid() ? textColor.name(QColor::HexRgb) : QStringLiteral("#000000");
-    // Swatch chip estilo Foxit: bloco da cor com borda discreta.
-    d->pdfEditTextFormatColorButton->setStyleSheet(QStringLiteral(
-        "QToolButton { background-color: %1; border: 1px solid palette(mid); border-radius: 3px; padding: 0; }"
-        "QToolButton:hover { border: 1px solid palette(highlight); }"
-    ).arg(colorCss));
+    PdfEditItem style;
+    if (item && item->canEditText()) {
+        style = *item;
+    } else {
+        style.fontFamily = d->pdfEditDefaultTextFontFamily;
+        style.fontStyleName = d->pdfEditDefaultTextFontStyleName;
+        style.fontWeight = d->pdfEditDefaultTextFontWeight;
+        style.fontItalic = d->pdfEditDefaultTextFontItalic;
+        style.fontUnderline = d->pdfEditDefaultTextFontUnderline;
+        style.fontStrikeOut = d->pdfEditDefaultTextFontStrikeOut;
+        style.fontSize = d->pdfEditDefaultTextFontSize;
+        style.strokeColor = d->pdfEditDefaultTextColor;
+    }
+    d->pdfEditTextFormatPanel->setTextStyle(style);
+    updatePdfEditTextOverflow();
 }
 
 void PageView::applyPdfEditTextFormatPanelChanges()
 {
-    if (d->pdfEditTextFormatPanelUpdating || !d->pdfEditTextFormatPanel || !d->pdfEditMode) {
+    if (!d->pdfEditTextFormatPanel || !d->pdfEditMode)
         return;
-    }
-
-    const QString family = d->pdfEditTextFormatFamilyCombo->currentFont().family();
-    const int weight = d->pdfEditTextFormatBoldButton->isChecked() ? QFont::Bold : QFont::Normal;
-    const bool italic = d->pdfEditTextFormatItalicButton->isChecked();
-    const bool underline = d->pdfEditTextFormatUnderlineButton->isChecked();
-    const bool strikeOut = d->pdfEditTextFormatStrikeButton->isChecked();
-    const double fontSize = d->pdfEditTextFormatSizeSpin->value();
-
-    d->pdfEditDefaultTextFontFamily = family;
-    d->pdfEditDefaultTextFontStyleName.clear();
-    d->pdfEditDefaultTextFontWeight = weight;
-    d->pdfEditDefaultTextFontItalic = italic;
-    d->pdfEditDefaultTextFontUnderline = underline;
-    d->pdfEditDefaultTextFontStrikeOut = strikeOut;
-    d->pdfEditDefaultTextFontSize = fontSize;
-
-    const PdfEditItem *selectedItem = d->pdfEditModel.selectedItem();
-    if (selectedItem && selectedItem->canEditText() && selectedItem->type == PdfEditItem::Type::TextBox) {
-        if (d->pdfEditModel.setSelectedFont(family, QString(), weight, italic, underline, strikeOut, fontSize)) {
+    const PdfEditItem style = d->pdfEditTextFormatPanel->textStyle();
+    d->pdfEditDefaultTextFontFamily = style.fontFamily;
+    d->pdfEditDefaultTextFontStyleName = style.fontStyleName;
+    d->pdfEditDefaultTextFontWeight = style.fontWeight;
+    d->pdfEditDefaultTextFontItalic = style.fontItalic;
+    d->pdfEditDefaultTextFontUnderline = style.fontUnderline;
+    d->pdfEditDefaultTextFontStrikeOut = style.fontStrikeOut;
+    d->pdfEditDefaultTextFontSize = style.fontSize;
+    d->pdfEditDefaultTextColor = style.strokeColor;
+    const PdfEditItem *item = d->pdfEditModel.selectedItem();
+    if (item && item->canEditText()) {
+        const bool fontChanged = d->pdfEditModel.setSelectedFont(style.fontFamily, style.fontStyleName, style.fontWeight, style.fontItalic, style.fontUnderline, style.fontStrikeOut, style.fontSize);
+        const bool colorChanged = d->pdfEditModel.setSelectedStrokeColor(style.strokeColor);
+        if (fontChanged || colorChanged) {
             updatePdfEditInlineTextFont();
             updatePdfEditActions();
             viewport()->update();
@@ -7783,23 +7547,44 @@ void PageView::applyPdfEditTextFormatPanelChanges()
     }
 }
 
-void PageView::choosePdfEditTextFormatPanelColor()
+void PageView::updatePdfEditTextOverflow()
 {
-    const PdfEditItem *selectedItem = d->pdfEditModel.selectedItem();
-    const QColor initialColor = selectedItem && selectedItem->type == PdfEditItem::Type::TextBox ? selectedItem->strokeColor : d->pdfEditDefaultTextColor;
-    const QColor color = QColorDialog::getColor(initialColor, window(), i18n("Cor do texto"), QColorDialog::ShowAlphaChannel);
-    if (!color.isValid()) {
+    if (!d->pdfEditTextFormatPanel)
+        return;
+    const PdfEditItem *item = d->pdfEditInlineTextItemId ? d->pdfEditModel.itemById(d->pdfEditInlineTextItemId) : d->pdfEditModel.selectedItem();
+    const PageViewItem *page = item ? d->items.value(item->page - 1, nullptr) : nullptr;
+    if (!item || !item->canEditText() || !page) {
+        d->pdfEditTextFormatPanel->setOverflow(false);
         return;
     }
+    const QRectF bounds = pdfEditItemRectOnPage(page, item->normalizedRect());
+    QTextDocument document;
+    document.setDocumentMargin(0);
+    document.setDefaultFont(pdfEditQtPreviewFont(*item, page, this));
+    document.setPlainText(d->pdfEditInlineTextEdit ? d->pdfEditInlineTextEdit->toPlainText() : item->text);
+    document.setTextWidth(qMax(1.0, bounds.width() - 4));
+    d->pdfEditTextFormatPanel->setOverflow(document.size().height() + 4 > bounds.height() + 1);
+}
 
-    d->pdfEditDefaultTextColor = color;
-    if (selectedItem && selectedItem->canEditText() && selectedItem->type == PdfEditItem::Type::TextBox) {
-        d->pdfEditModel.setSelectedStrokeColor(color);
-        updatePdfEditInlineTextFont();
+void PageView::fitSelectedPdfEditTextBox()
+{
+    const PdfEditItem *item = d->pdfEditModel.selectedItem();
+    const PageViewItem *page = item ? d->items.value(item->page - 1, nullptr) : nullptr;
+    if (!item || !item->canEditText() || !page || page->uncroppedGeometry().height() <= 0)
+        return;
+    const QRectF bounds = pdfEditItemRectOnPage(page, item->normalizedRect());
+    QTextDocument document;
+    document.setDocumentMargin(0);
+    document.setDefaultFont(pdfEditQtPreviewFont(*item, page, this));
+    document.setPlainText(d->pdfEditInlineTextEdit ? d->pdfEditInlineTextEdit->toPlainText() : item->text);
+    document.setTextWidth(qMax(1.0, bounds.width() - 4));
+    QRectF rect = item->normalizedRect();
+    const double required = (document.size().height() + 6) / page->uncroppedGeometry().height();
+    rect.setHeight(qMin(1.0 - rect.top(), qMax(.01, required)));
+    if (d->pdfEditModel.setSelectedRect(rect)) {
         updatePdfEditActions();
+        updatePdfEditFloatingWidgets();
         viewport()->update();
-    } else {
-        syncPdfEditTextFormatPanel();
     }
 }
 
@@ -7825,7 +7610,7 @@ void PageView::updatePdfEditFloatingWidgets()
     ensurePdfEditTextFormatPanel();
     if (d->pdfEditTextFormatPanel) {
         const PdfEditItem *textPanelItem = d->pdfEditInlineTextItemId ? d->pdfEditModel.itemById(d->pdfEditInlineTextItemId) : d->pdfEditModel.selectedItem();
-        const bool panelWanted = d->pdfEditMode && textPanelItem && textPanelItem->canEditText() && textPanelItem->type == PdfEditItem::Type::TextBox;
+        const bool panelWanted = d->pdfEditMode && ((textPanelItem && textPanelItem->canEditText() && textPanelItem->type == PdfEditItem::Type::TextBox) || d->pdfEditTool == PdfEditTool::Text);
         const int panelWidth = qBound(300, viewport()->width() / 4, 360);
         const int toggleWidth = d->pdfEditTextFormatPanelToggleButton ? d->pdfEditTextFormatPanelToggleButton->width() : 22;
         const int panelLeft = viewport()->width() - panelWidth;
@@ -7927,6 +7712,7 @@ void PageView::startPdfEditInlineTextEdit(int itemId, bool selectAllText, bool n
     editor->setPalette(editorPalette);
     editor->installEventFilter(this);
     d->pdfEditInlineTextEdit = editor;
+    connect(editor, &QTextEdit::textChanged, this, &PageView::updatePdfEditTextOverflow);
     updatePdfEditFloatingWidgets();
     editor->setFocus(Qt::OtherFocusReason);
     if (selectAllText) {
@@ -8116,6 +7902,131 @@ void PageView::addPdfEditItemAt(PageViewItem *pageItem, const QPointF &normalize
 void PageView::deleteSelectedPdfEditItem()
 {
     if (d->pdfEditModel.removeSelected()) {
+        updatePdfEditActions();
+        viewport()->update();
+    }
+}
+
+namespace
+{
+class PdfImageCropCanvas : public QWidget
+{
+public:
+    explicit PdfImageCropCanvas(const QImage &image, QWidget *parent)
+        : QWidget(parent)
+        , m_image(image)
+    {
+        setMinimumSize(480, 320);
+        setCursor(Qt::CrossCursor);
+    }
+    QRectF crop() const
+    {
+        return m_crop;
+    }
+    void resetCrop()
+    {
+        m_crop = QRectF(0, 0, 1, 1);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().brush(QPalette::Base));
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QRectF bounds = imageRect();
+        painter.drawImage(bounds, m_image);
+        const QRectF selection(bounds.x() + m_crop.x() * bounds.width(), bounds.y() + m_crop.y() * bounds.height(), m_crop.width() * bounds.width(), m_crop.height() * bounds.height());
+        QPainterPath shade;
+        shade.addRect(bounds);
+        shade.addRect(selection);
+        painter.fillPath(shade, QColor(0, 0, 0, 140));
+        painter.setPen(QPen(Qt::white, 2));
+        painter.drawRect(selection);
+    }
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton || !imageRect().contains(event->position()))
+            return;
+        m_start = normalizedPoint(event->position());
+        m_dragging = true;
+    }
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!m_dragging)
+            return;
+        const QRectF crop = QRectF(m_start, normalizedPoint(event->position())).normalized();
+        if (crop.width() >= .01 && crop.height() >= .01) {
+            m_crop = crop;
+            update();
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            mouseMoveEvent(event);
+            m_dragging = false;
+        }
+    }
+
+private:
+    QRectF imageRect() const
+    {
+        const QSizeF size = QSizeF(m_image.size()).scaled(QSizeF(width() - 24, height() - 24), Qt::KeepAspectRatio);
+        return QRectF(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
+    }
+    QPointF normalizedPoint(QPointF point) const
+    {
+        const QRectF bounds = imageRect();
+        return QPointF(std::clamp((point.x() - bounds.x()) / bounds.width(), 0.0, 1.0), std::clamp((point.y() - bounds.y()) / bounds.height(), 0.0, 1.0));
+    }
+    QImage m_image;
+    QRectF m_crop = QRectF(0, 0, 1, 1);
+    QPointF m_start;
+    bool m_dragging = false;
+};
+}
+
+void PageView::cropSelectedPdfEditImage()
+{
+    const PdfEditItem *item = d->pdfEditModel.selectedItem();
+    if (!item || !item->canTransformImage())
+        return;
+    const int itemId = item->id;
+    const QImage preview = item->transformedImagePreview();
+    if (preview.isNull()) {
+        displayMessage(i18n("Não foi possível carregar a imagem para recorte."), QString(), PageViewMessage::Error);
+        return;
+    }
+    QDialog dialog(window());
+    dialog.setWindowTitle(i18n("Recortar imagem"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *label = new QLabel(i18n("Arraste sobre a imagem para selecionar a área que ficará visível."), &dialog);
+    label->setWordWrap(true);
+    layout->addWidget(label);
+    auto *canvas = new PdfImageCropCanvas(preview, &dialog);
+    layout->addWidget(canvas, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(i18n("Recortar"));
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::Reset), &QPushButton::clicked, canvas, &PdfImageCropCanvas::resetCrop);
+    layout->addWidget(buttons);
+    dialog.resize(680, 540);
+    if (dialog.exec() == QDialog::Accepted && d->pdfEditModel.selectedId() == itemId && d->pdfEditModel.cropSelectedImage(canvas->crop())) {
+        updatePdfEditActions();
+        viewport()->update();
+    }
+}
+
+void PageView::rotateSelectedPdfEditImage()
+{
+    const PdfEditItem *item = d->pdfEditModel.selectedItem();
+    if (!item || !item->canTransformImage())
+        return;
+    const PageViewItem *pageItem = d->items.value(item->page - 1, nullptr);
+    if (pageItem && d->pdfEditModel.rotateSelectedImage(90, pageItem->uncroppedGeometry().size())) {
         updatePdfEditActions();
         viewport()->update();
     }
@@ -8876,6 +8787,7 @@ void PageView::convertSelectedImportedPdfEditItemToOverlay()
 
 bool PageView::applyPdfEditOperations()
 {
+    finishPdfEditInlineTextEdit(true);
     if (!d->pdfEditModel.isDirty() || !d->pdfEditModel.hasPendingOperations()) {
         return true;
     }
@@ -8900,10 +8812,18 @@ bool PageView::applyPdfEditOperations()
         return false;
     }
 
-    d->pdfEditModel.markClean();
-    for (int pageNumber : editedImportedPages) {
-        d->pdfEditInspectedPages.remove(pageNumber);
-        d->pdfEditInspectionFailedPages.remove(pageNumber);
+    const bool baselineAdvanced = d->pdfEditModel.commitAppliedOperations();
+    if (baselineAdvanced) {
+        d->pageOrganizerOriginalBackups.remove(pdfPath);
+        d->pdfEditInspectedPages.clear();
+        d->pdfEditInspectionFailedPages.clear();
+        if (d->pdfEditInspectionProcess) {
+            d->pdfEditInspectionProcess->disconnect(this);
+            d->pdfEditInspectionProcess->kill();
+            d->pdfEditInspectionProcess->deleteLater();
+            d->pdfEditInspectionProcess = nullptr;
+            d->pdfEditInspectionActivePage = 0;
+        }
     }
     d->pdfEditSnapGuides.clear();
     if (d->pdfEditPendingAction) {
@@ -8914,7 +8834,7 @@ bool PageView::applyPdfEditOperations()
         inspectVisiblePdfEditObjects();
     }
     viewport()->update();
-    displayMessage(i18n("Edições salvas. Os overlays continuam editáveis nesta sessão."));
+    displayMessage(baselineAdvanced ? i18n("Edições salvas. Os objetos serão recarregados a partir do PDF atualizado.") : i18n("Edições salvas. Os overlays continuam editáveis nesta sessão."));
     Q_EMIT pdfEditPdfMutated(pdfPath, backupPath);
     return true;
 }
@@ -8956,6 +8876,11 @@ void PageView::showPdfEditContextMenu(PageViewItem *pageItem, const QPointF &nor
         addPageOrganizerProxyMenuAction(&menu, d->pdfEditStrokeColorAction, i18n("Cor da linha"), QIcon::fromTheme(QStringLiteral("format-stroke-color")));
         addPageOrganizerProxyMenuAction(&menu, d->pdfEditFillColorAction, i18n("Preenchimento"), QIcon::fromTheme(QStringLiteral("format-fill-color")));
         addPageOrganizerProxyMenuAction(&menu, d->pdfEditLineWidthAction, i18n("Espessura da linha"), QIcon::fromTheme(QStringLiteral("format-line-width")));
+    }
+    if (contextItem && contextItem->type == PdfEditItem::Type::Image) {
+        menu.addAction(d->pdfEditCropImageAction);
+        menu.addAction(d->pdfEditRotateImageAction);
+        menu.addAction(d->pdfEditReplaceImageAction);
     }
     if (contextItem && contextItem->isImported() && contextItem->canDelete()) {
         addPageOrganizerProxyMenuAction(&menu, d->pdfEditConvertToOverlayAction, i18n("Converter para overlay"), QIcon::fromTheme(QStringLiteral("object-ungroup")));
